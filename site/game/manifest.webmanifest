@@ -4,7 +4,7 @@
   "description": "A submarine game in a busy strait.",
   "start_url": "./",
   "scope": "./",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "any",
   "background_color": "#05171e",
   "theme_color": "#05171e",

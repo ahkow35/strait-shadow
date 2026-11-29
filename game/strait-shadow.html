@@ -9,6 +9,8 @@
      only there (https), and on localhost for the offline check; opened as a plain file or from the test server the page skips them. -->
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="mobile-web-app-capable" content="yes">
+<!-- iPhone opens a home-screen web app without Safari's bars only with this tag (Safari ignores the standard one above) -->
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Strait Shadow">
 <script>if(location.protocol==='https:'||location.hostname==='localhost'){ const l=document.createElement('link'); l.rel='manifest'; l.href='manifest.webmanifest'; document.head.appendChild(l); if('serviceWorker' in navigator) addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('offline cache not set up:',e))); }</script>
