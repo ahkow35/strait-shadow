@@ -2302,10 +2302,16 @@ async function stagejPictures() {
   // sea-skim, two missiles, an alert frigate
   let b = await begin(0, 2, true);
   await ev('__h.look(0,600,0.5,125); 1'); await frames(6);   // the camera ahead of the boat and above the water, looking back at where the missile will come up
+  const cp = await ev('({fx:__G.fxJ,m:__j.info().missiles.map(m=>m.phase)})');
+  note(cp.m[0] === 'capsule' && cp.fx.capsules >= 1 && cp.fx.bodies === 0 && cp.fx.flames === 0, '3D: under water only the capsule is drawn, never the missile inside it', cp);
+  await ev('__G.cam.el=-0.1; __G.cam.r=70; 1'); await frames(4); await shot('j04b-missile-capsule-rising-1280'); await ev('__G.cam.el=0.5; __G.cam.r=125; 1');
   await ev('__j.until(20,(st,m)=>m.length&&m[0].phase!=="capsule"); 1'); await ev('__j.live(260)');
   const br = await ev('({fx:__G.fxJ,m:__j.info().missiles,cam:+(__G.camera.position.y-__G.waterY).toFixed(1)})');
   await shot('j05-missile-breach-1280');
   note(br.m.length === 2 && br.m[0].phase !== 'capsule' && br.fx.missiles >= 1 && br.fx.flashes >= 1 && br.cam > 0, '3D: the first missile breaks the surface above the boat, with its flash and spray (the camera is above the water)', br);
+  note(br.fx.bodies >= 1 && br.fx.spent >= 1 && br.fx.column > 20, '3D: at the breach the missile leaves its capsule, the empty capsule drops back and a white column starts', br.fx);
+  await ev('__G.cam.el=0.17; __G.cam.r=320; __G.cam.az+=Math.PI/2; 1'); await ev('__j.live(1800)'); const co = await ev('({fx:__G.fxJ})'); await shot('j05b-missile-launch-column-1280');
+  note(co.fx.column > 40 && co.fx.spent >= 1, '3D: the launch column still hangs over the launch point a couple of seconds later', co.fx);
   await ev('__G.eyeSet(4,__G.sim.state.missiles[0].id); __j.until(20,(st,m)=>m.length&&m[0].phase==="fly"&&m[0].alt<8); 1'); await ev('__j.live(1500)');
   const sk = await ev('({eye:__G.eye.mode,fx:__G.fxJ,m:__j.info().missiles})');
   await shot('j06-missile-sea-skimming-1280');

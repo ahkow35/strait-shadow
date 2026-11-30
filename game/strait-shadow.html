@@ -4676,14 +4676,14 @@ function stepPlume(dt,sx,sy,sz){
 const SMN=420, smPos=new Float32Array(SMN*3), smVel=new Float32Array(SMN*3), smK=new Float32Array(SMN*4), smLife=new Float32Array(SMN), smMax=new Float32Array(SMN), smS=new Float32Array(SMN); let smI=0, smOn=0;
 for(let i=0;i<SMN;i++) smPos[i*3+1]=-9999;
 const smGeo=new T.BufferGeometry(); smGeo.setAttribute('position',new T.BufferAttribute(smPos,3)); smGeo.setAttribute('aK',new T.BufferAttribute(smK,4));
-const SMU={uMap:{value:DOT},uScale:{value:600},uFogCol:WU.uFogCol,uFogDen:WU.uFogDen,uHaze:{value:C_HAZE}};
+const SMU={uMap:{value:DOT},uScale:{value:600},uFogCol:WU.uFogCol,uFogDen:WU.uFogDen,uHaze:{value:C_HAZE},uDark:{value:new T.Color(0.065,0.065,0.07)}};
 const smokeMat=new T.ShaderMaterial({uniforms:SMU,transparent:true,depthWrite:false,
   vertexShader:`attribute vec4 aK; uniform float uScale; varying vec4 vK; varying float vD;
 void main(){ vK=aK; vec4 mv=modelViewMatrix*vec4(position,1.); vD=-mv.z; gl_Position=projectionMatrix*mv; gl_PointSize=min(aK.x*uScale/max(vD,1.),320.); }`,
-  fragmentShader:`uniform sampler2D uMap; uniform vec3 uFogCol,uHaze; uniform float uFogDen; varying vec4 vK; varying float vD;
+  fragmentShader:`uniform sampler2D uMap; uniform vec3 uFogCol,uHaze,uDark; uniform float uFogDen; varying vec4 vK; varying float vD;
 void main(){
   float a=texture2D(uMap,gl_PointCoord).a*vK.y; if(a<0.004) discard;
-  vec3 c=mix(mix(vec3(0.065,0.065,0.07),uHaze*0.9,vK.z),vec3(1.,0.48,0.1),vK.w);
+  vec3 c=mix(mix(uDark,uHaze*0.9,vK.z),vec3(1.,0.48,0.1),vK.w);
   float fog=1.-exp(-uFogDen*uFogDen*vD*vD);
   gl_FragColor=vec4(mix(c,uFogCol,fog),a*(1.-0.6*fog));
 }`});
@@ -4708,6 +4708,36 @@ function stepSmoke(dt,sx,sy,sz){
   }
   smGeo.attributes.position.needsUpdate=true; smGeo.attributes.aK.needsUpdate=true;
 }
+// A missile launch: the white column the booster leaves where the capsule broke the surface. The same puffs as a ship's smoke, but white, lit by the motor while young,
+// and slow: the column hangs over the launch point and leans down the wind for most of half a minute.
+const LSN=360, lsPos=new Float32Array(LSN*3), lsVel=new Float32Array(LSN*3), lsK=new Float32Array(LSN*4), lsLife=new Float32Array(LSN), lsMax=new Float32Array(LSN), lsS=new Float32Array(LSN); let lsI=0, lsOn=0;
+for(let i=0;i<LSN;i++) lsPos[i*3+1]=-9999;
+const lsGeo=new T.BufferGeometry(); lsGeo.setAttribute('position',new T.BufferAttribute(lsPos,3)); lsGeo.setAttribute('aK',new T.BufferAttribute(lsK,4));
+const LSU=Object.assign({},SMU,{uDark:{value:new T.Color(0.93,0.94,0.95)}});
+const launchSmoke=new T.Points(lsGeo,new T.ShaderMaterial({uniforms:LSU,transparent:true,depthWrite:false,vertexShader:smokeMat.vertexShader,fragmentShader:smokeMat.fragmentShader}));
+launchSmoke.frustumCulled=false; launchSmoke.renderOrder=4; launchSmoke.visible=false; scene.add(launchSmoke);
+// one puff at x, y, z; big: a puff of the boil at the foot of the column, wider from the start
+function lsEmit(x,y,z,big){
+  const i=lsI, j=i*3; lsI=(lsI+1)%LSN; lsOn=28; launchSmoke.visible=true;
+  lsPos[j]=x+rnd(-0.8,0.8); lsPos[j+1]=y; lsPos[j+2]=z+rnd(-0.8,0.8); lsVel[j]=0.9+rnd(-0.7,0.7); lsVel[j+1]=big?rnd(1.5,5.5):rnd(0.3,1.2); lsVel[j+2]=0.45+rnd(-0.7,0.7);
+  lsLife[i]=lsMax[i]=rnd(16,24); lsS[i]=big?rnd(1.3,1.8):rnd(0.8,1.2);
+}
+function stepLaunchSmoke(dt,sx,sy,sz){
+  if(lsOn<=0) return; lsOn-=dt; if(lsOn<=0){ launchSmoke.visible=false; return; }
+  launchSmoke.visible=camera.position.y>=waterY;
+  SMU.uScale.value=VH*renderer.getPixelRatio()/(2*Math.tan(camera.fov*PI/360));
+  for(let i=0;i<LSN;i++){
+    if(lsLife[i]<=0) continue; const j=i*3, q=i*4; lsLife[i]-=dt;
+    lsVel[j+1]*=Math.exp(-dt*0.08);
+    lsPos[j]+=lsVel[j]*dt-sx; lsPos[j+1]+=lsVel[j+1]*dt+sy; lsPos[j+2]+=lsVel[j+2]*dt-sz;
+    if(lsLife[i]<=0){ lsPos[j+1]=-9999; lsK[q+1]=0; continue; }
+    // young puffs are tight, dense and lit orange by the motor; old ones are wide, greyer and thin
+    const age=lsMax[i]-lsLife[i], k=age/lsMax[i];
+    lsK[q]=lsS[i]*lerp(4,30,Math.pow(k,0.5)); lsK[q+1]=0.92*Math.min(1,age/0.25)*Math.pow(1-k,1.3); lsK[q+2]=0.35*k; lsK[q+3]=0.6*Math.max(0,1-age/0.35);
+  }
+  lsGeo.attributes.position.needsUpdate=true; lsGeo.attributes.aK.needsUpdate=true;
+}
+function clearLaunchSmoke(){ for(let i=0;i<LSN;i++){ lsLife[i]=0; lsPos[i*3+1]=-9999; lsK[i*4+1]=0; } lsOn=0; launchSmoke.visible=false; }
 const FIRES=[]; (function(){ for(let i=0;i<4;i++){ const sp=new T.Sprite(new T.SpriteMaterial({map:DOT,color:0xff7a1c,blending:T.AdditiveBlending,transparent:true,depthWrite:false,fog:false})); sp.visible=false; sp.renderOrder=5; scene.add(sp); FIRES.push(sp); } })();
 
 /* ---------- wakes: one mesh carries every ship's foam trail, its bow wave, and the dark patch its hull throws on the water ---------- */
@@ -5104,8 +5134,34 @@ const MSL_GEO=(function(){
 const mslMat=new T.MeshLambertMaterial({color:0xd3dadb,emissive:0x30383a});
 const glow=(hex,order)=>{ const sp=new T.Sprite(new T.SpriteMaterial({map:DOT,color:hex,blending:T.AdditiveBlending,transparent:true,depthWrite:false,fog:false})); sp.visible=false; sp.renderOrder=order||5; scene.add(sp); return sp; };
 const MSLS=new Map(), MSL_PUFFS=8;      // at most so many smoke puffs a frame from one missile: the trail is capped as the wakes are
-function makeMissile(){ const o=new T.Mesh(MSL_GEO,mslMat); o.rotation.order='YZX'; o.scale.setScalar(1.5); scene.add(o); return {o:o,fl:glow(0xffb45a),seen:0}; }
-function dropMissile(v){ scene.remove(v.o); scene.remove(v.fl); v.fl.material.dispose(); }
+// The capsule the missile leaves its tube in: a stubby dark canister, a little fatter and longer than the missile inside, with four small fins at its tail. Under water only the capsule is seen;
+// the missile shows itself when the capsule breaks the surface and the booster fires it out.
+const CAP_GEO=(function(){
+  const parts=[tf(new T.CylinderGeometry(0.34,0.34,4.6,12),at(0,0,0,0,0,HALF))];
+  const nose=new T.SphereGeometry(0.34,12,8); nose.scale(1.5,1,1); parts.push(tf(nose,at(2.3,0,0)));
+  const tail=new T.CylinderGeometry(0.34,0.26,0.3,12); parts.push(tf(tail,at(-2.45,0,0,0,0,HALF)));
+  for(let k=0;k<2;k++) parts.push(tf(new T.BoxGeometry(0.7,1.4,0.04),at(-2.0,0,0,k*HALF+PI/4,0,0)));
+  return mergeGeos(parts);
+})();
+const capMat=new T.MeshLambertMaterial({color:0x2e3538,emissive:0x0b0f11});
+function capMesh(){ const c=new T.Mesh(CAP_GEO,capMat); c.rotation.order='YZX'; c.scale.setScalar(1.5); c.visible=false; scene.add(c); return c; }
+function makeMissile(){ const o=new T.Mesh(MSL_GEO,mslMat); o.rotation.order='YZX'; o.scale.setScalar(1.5); scene.add(o); return {o:o,c:capMesh(),fl:glow(0xffb45a),seen:0,cap:false}; }
+function dropMissile(v){ scene.remove(v.o); scene.remove(v.c); scene.remove(v.fl); v.fl.material.dispose(); }
+// Spent capsules: at the breach the empty capsule is thrown a little clear of the water nose-up, topples, falls back with a splash, wallows and sinks. Drawing only; the rules never see it.
+const SPENT=[]; for(let i=0;i<3;i++) SPENT.push({o:capMesh(),t:-1,wx:0,wz:0,y:0,vy:0,h:0,sp:false});
+let spentI=0;
+function spentCapsule(wx,wz,h){ const c=SPENT[spentI]; spentI=(spentI+1)%SPENT.length; c.t=0; c.wx=wx; c.wz=wz; c.y=-1.6; c.vy=7.5; c.h=h; c.sp=false; }
+function stepSpent(dt){
+  for(const c of SPENT){
+    if(c.t<0){ c.o.visible=false; continue; }
+    c.t+=dt; if(c.t>10){ c.t=-1; c.o.visible=false; continue; }
+    const x=c.wx-RS.ox, z=c.wz-RS.oz;
+    if(c.t<1.9){ c.vy-=9.8*dt; c.y+=c.vy*dt; if(c.vy<0&&c.y<-0.4&&!c.sp){ c.sp=true; splash(x,z,90,6,1.8); } }
+    else c.y=lerp(-0.35,-4,clamp((c.t-5)/5,0,1))+0.12*Math.sin(c.t*2.1);
+    const pitch=1.35-1.3*ease(c.t/2.2);
+    c.o.visible=true; c.o.position.set(x,waterY+c.y,z); c.o.rotation.set(0,c.h+0.5*ease(c.t/2.2),pitch);
+  }
+}
 // a puff of pale smoke that hangs in the air: one point of the white-water pool, with no weight
 function puff(x,y,z,v,life){ const i=plI, j=i*3; plI=(plI+1)%PLN; plOn=Math.max(plOn,life+0.5); plume.visible=true;
   plPos[j]=x; plPos[j+1]=y; plPos[j+2]=z; plVel[j]=rnd(-v,v); plVel[j+1]=rnd(0,v); plVel[j+2]=rnd(-v,v); plLife[i]=life; plG[i]=0; }
@@ -5127,22 +5183,26 @@ chaffPts.frustumCulled=false; chaffPts.renderOrder=5; chaffPts.visible=false; sc
 // and a grey haze behind the glitter, one soft patch a cloud, so that the cloud reads against a bright sky
 const CHZ=[]; for(let i=0;i<CH_N;i++){ const sp=new T.Sprite(new T.SpriteMaterial({map:DOT,color:0x8d999e,transparent:true,opacity:0,depthWrite:false,fog:false})); sp.visible=false; sp.renderOrder=4; scene.add(sp); CHZ.push(sp); }
 const JFX={shots:0,tracers:0,clouds:0,flashes:0};      // what was drawn last frame, for the checks
-function clearMissileFx(){ MSLS.forEach(dropMissile); MSLS.clear(); FLASHES.forEach(f=>{ f.t=0; f.sp.visible=false; }); DSP.forEach(s=>{ s.visible=false; }); CHZ.forEach(s=>{ s.visible=false; }); tracer.visible=false; chaffPts.visible=false; JFX.shots=JFX.tracers=JFX.clouds=JFX.flashes=0; }
+function clearMissileFx(){ MSLS.forEach(dropMissile); MSLS.clear(); SPENT.forEach(c=>{ c.t=-1; c.o.visible=false; }); clearLaunchSmoke(); FLASHES.forEach(f=>{ f.t=0; f.sp.visible=false; }); DSP.forEach(s=>{ s.visible=false; }); CHZ.forEach(s=>{ s.visible=false; }); tracer.visible=false; chaffPts.visible=false; JFX.shots=JFX.tracers=JFX.clouds=JFX.flashes=0; }
 function syncMissiles(dt,k,under,cx,cz){
   const st=G.st, live=G.running&&!st.over, Q=GV.missile; let n;
   for(const m of st.missiles){
     let v=MSLS.get(m.id); if(!v){ v=makeMissile(); MSLS.set(m.id,v); }
     v.seen=frameNo;
-    if(!pose(m.id,k)){ v.o.visible=v.fl.visible=false; continue; }
+    if(!pose(m.id,k)){ v.o.visible=v.c.visible=v.fl.visible=false; continue; }
     const x=_p.x-RS.ox, z=_p.z-RS.oz, y=waterY+_p.y, camD=Math.hypot(x-cx,z-cz), cap=m.phase==='capsule', boost=m.phase==='boost';
     const pitch=cap?1.35:clamp(Math.atan2(_p.vy,Math.max(m.speed,20)),-1.2,1.2), cp=Math.cos(pitch), c=Math.cos(_p.h), sn=Math.sin(_p.h), tx=x-3.6*cp*c, ty=y-3.6*Math.sin(pitch), tz=z+3.6*cp*sn;
-    v.o.visible=live; v.o.position.set(x,y,z); v.o.rotation.set(0,_p.h,pitch);
+    v.o.visible=live&&!cap; v.o.position.set(x,y,z); v.o.rotation.set(0,_p.h,pitch);
+    v.c.visible=live&&cap; if(cap){ v.c.position.set(x,y,z); v.c.rotation.set(0,_p.h,pitch); }
+    if(v.cap&&!cap&&live){ spentCapsule(_p.x,_p.z,_p.h); for(let q=0;q<(REDUCED?14:34);q++) lsEmit(x+rnd(-4,4),waterY+rnd(0,8),z+rnd(-4,4),true); }
+    v.cap=cap;
     // the flame at its tail: large while the booster burns, small in flight; never smaller on the screen than a spark
     v.fl.visible=live&&!cap&&!under;
     if(v.fl.visible){ v.fl.position.set(tx,ty,tz); v.fl.scale.setScalar(Math.max((boost?7:2.6)*(REDUCED?1:rnd(0.85,1.15)),camD*0.005)); v.fl.material.opacity=boost?0.95:0.8; }
     if(!live||camD>2600) continue;
     if(cap){ n=Math.min(6,rate(18,70*dt)); while(n-->0) emit(x+rnd(-0.5,0.5),y+rnd(-2.5,0),z+rnd(-0.5,0.5),rnd(-0.6,0.6),rnd(0.5,2),rnd(-0.6,0.6),rnd(0.8,1.8),0.8,0.97,1); }
-    else if(!under){ n=Math.min(MSL_PUFFS,rate(17,(boost?90:36)*dt)); while(n-->0){ const back=rnd(0,m.speed*dt); puff(tx-back*cp*c,ty-back*Math.sin(pitch),tz+back*cp*sn,boost?1.6:0.5,boost?rnd(1.8,3):rnd(0.9,1.6)); } }
+    else if(boost){ n=Math.min(MSL_PUFFS,rate(17,(REDUCED?24:48)*dt)); while(n-->0){ const back=rnd(0,Math.max(1.5,m.speed*dt)); lsEmit(tx-back*cp*c,ty-back*Math.sin(pitch),tz+back*cp*sn,false); } }
+    else if(!under){ n=Math.min(MSL_PUFFS,rate(17,36*dt)); while(n-->0){ const back=rnd(0,m.speed*dt); puff(tx-back*cp*c,ty-back*Math.sin(pitch),tz+back*cp*sn,0.5,rnd(0.9,1.6)); } }
   }
   MSLS.forEach((v,id)=>{ if(v.seen!==frameNo){ dropMissile(v); MSLS.delete(id); } });
   // defence missiles: each flies from where its ship was to the missile it was sent at, in the time the rules give it
@@ -6694,7 +6754,7 @@ function draw(dt,k){
   const mt=depth<GV.surfaced||(G.running&&p.mast)?1:0; mastP=clamp(mastP+Math.sign(mt-mastP)*dt*0.45,0,1);
   masts.forEach(g=>{ g.position.y=SAIL_TOP-(1-ease(mastP))*(g.userData.h+MAST_DROP); });
   sub.updateMatrixWorld(true);
-  stepCamera(dt,k); syncEntities(dt,k); stepEnv(dt,sx,sy,sz); stepFx(dt,sx,sy,sz); stepSpray(dt,sx,sy,sz); stepPlume(dt,sx,sy,sz); stepSmoke(dt,sx,sy,sz); stepPings(dt);
+  stepCamera(dt,k); syncEntities(dt,k); stepEnv(dt,sx,sy,sz); stepFx(dt,sx,sy,sz); stepSpray(dt,sx,sy,sz); stepPlume(dt,sx,sy,sz); stepSmoke(dt,sx,sy,sz); stepLaunchSmoke(dt,sx,sy,sz); stepSpent(dt); stepPings(dt);
   if(!hudEl.hidden) hud(dt);
   audioFrame(dt);
 }
@@ -6742,7 +6802,7 @@ if(TEST){
       go(); go(); const t0=performance.now(); for(let i=0;i<n;i++) go(); return +((performance.now()-t0)/n).toFixed(2); },
     goPlain:goPlain,
     get saved(){ return {stars:G.stars,hints:G.hints,patrol:G.patrolBest,best:G.best,storage:G.storage,mission:G.mission}; }, refreshTitle:refreshTitle,
-    get fxJ(){ return {missiles:MSLS.size,flames:Array.from(MSLS.values()).filter(v=>v.fl.visible).length,shots:JFX.shots,tracers:JFX.tracers,clouds:JFX.clouds,flashes:JFX.flashes,datums:MAP.datums.length}; }, setWeapon:setWeapon, setAttack:setAttack, setRoute:setRoute, flash:flash,
+    get fxJ(){ return {missiles:MSLS.size,flames:Array.from(MSLS.values()).filter(v=>v.fl.visible).length,capsules:Array.from(MSLS.values()).filter(v=>v.c.visible).length,bodies:Array.from(MSLS.values()).filter(v=>v.o.visible).length,spent:SPENT.filter(c=>c.t>=0).length,column:lsOn>0?lsLife.reduce((a,l)=>a+(l>0),0):0,shots:JFX.shots,tracers:JFX.tracers,clouds:JFX.clouds,flashes:JFX.flashes,datums:MAP.datums.length}; }, setWeapon:setWeapon, setAttack:setAttack, setRoute:setRoute, flash:flash,
     get fxLive(){ let n=0; for(let i=0;i<FXN;i++) if(fxLife[i]>0) n++; return n; },
     get drawn3(){ return {ships:SHIPS.size,helos:HELOS.size,buoys:SONOV.size}; },
     // sea life in the picture: each pod with how far it is from the camera and how it is drawn ('hi', 'lo' or not at all), and how many of each shape are drawn
