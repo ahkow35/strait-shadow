@@ -2299,6 +2299,15 @@ async function stagejPictures() {
     const a = await ev('__j.fire()'); if (salvo) { await ev('__G.stepFrames(80); 1'); await ev('__j.fire()'); }
     return { staged: s, said: a };
   };
+  // a launch with the boat on the surface: the capsule breaks the surface in the step it leaves the tube, and still the empty capsule drops back and the column starts
+  {
+    await open('?test=1&seed=7'); await ev(HELPERS); await ev(I_HELPERS); await ev(J_HELPERS);
+    await ev('__G.start(7,"firstblood"); 1'); await frames(3);
+    await ev('__j.stage(5200,0)'); await ev('(function(){ const p=__G.sim.state.player; p.depth=0; __G.input.depthCmd=0; __G.setWeapon(1); __j.watch(); })(); 1');
+    const sa = await ev('__j.fire()'); await ev('__G.stepFrames(4); 1'); await frames(3);
+    const sf = await ev('({fx:__G.fxJ,seen:__j.seen,m:__j.info().missiles.map(m=>m.phase)})');
+    note((sf.seen.mBreach || 0) === 1 && sf.fx.spent >= 1 && sf.fx.column > 20 && sf.fx.capsules === 0, '3D: a missile fired with the boat on the surface still throws out its empty capsule and starts the column', { said: sa, ...sf });
+  }
   // sea-skim, two missiles, an alert frigate
   let b = await begin(0, 2, true);
   await ev('__h.look(0,600,0.5,125); 1'); await frames(6);   // the camera ahead of the boat and above the water, looking back at where the missile will come up

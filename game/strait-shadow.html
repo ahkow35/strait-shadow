@@ -5145,7 +5145,7 @@ const CAP_GEO=(function(){
 })();
 const capMat=new T.MeshLambertMaterial({color:0x2e3538,emissive:0x0b0f11});
 function capMesh(){ const c=new T.Mesh(CAP_GEO,capMat); c.rotation.order='YZX'; c.scale.setScalar(1.5); c.visible=false; scene.add(c); return c; }
-function makeMissile(){ const o=new T.Mesh(MSL_GEO,mslMat); o.rotation.order='YZX'; o.scale.setScalar(1.5); scene.add(o); return {o:o,c:capMesh(),fl:glow(0xffb45a),seen:0,cap:false}; }
+function makeMissile(){ const o=new T.Mesh(MSL_GEO,mslMat); o.rotation.order='YZX'; o.scale.setScalar(1.5); scene.add(o); return {o:o,c:capMesh(),fl:glow(0xffb45a),seen:0}; }
 function dropMissile(v){ scene.remove(v.o); scene.remove(v.c); scene.remove(v.fl); v.fl.material.dispose(); }
 // Spent capsules: at the breach the empty capsule is thrown a little clear of the water nose-up, topples, falls back with a splash, wallows and sinks. Drawing only; the rules never see it.
 const SPENT=[]; for(let i=0;i<3;i++) SPENT.push({o:capMesh(),t:-1,wx:0,wz:0,y:0,vy:0,h:0,sp:false});
@@ -5156,8 +5156,8 @@ function stepSpent(dt){
     if(c.t<0){ c.o.visible=false; continue; }
     c.t+=dt; if(c.t>10){ c.t=-1; c.o.visible=false; continue; }
     const x=c.wx-RS.ox, z=c.wz-RS.oz;
-    if(c.t<1.9){ c.vy-=9.8*dt; c.y+=c.vy*dt; if(c.vy<0&&c.y<-0.4&&!c.sp){ c.sp=true; splash(x,z,90,6,1.8); } }
-    else c.y=lerp(-0.35,-4,clamp((c.t-5)/5,0,1))+0.12*Math.sin(c.t*2.1);
+    if(!c.sp){ c.vy-=9.8*dt; c.y+=c.vy*dt; if(c.vy<0&&c.y<-0.4){ c.sp=true; splash(x,z,90,6,1.8); } }
+    else c.y+=(lerp(-0.35,-4,clamp((c.t-5)/5,0,1))+0.12*Math.sin(c.t*2.1)-c.y)*(1-Math.exp(-dt*4));
     const pitch=1.35-1.3*ease(c.t/2.2);
     c.o.visible=true; c.o.position.set(x,waterY+c.y,z); c.o.rotation.set(0,c.h+0.5*ease(c.t/2.2),pitch);
   }
@@ -5194,8 +5194,6 @@ function syncMissiles(dt,k,under,cx,cz){
     const pitch=cap?1.35:clamp(Math.atan2(_p.vy,Math.max(m.speed,20)),-1.2,1.2), cp=Math.cos(pitch), c=Math.cos(_p.h), sn=Math.sin(_p.h), tx=x-3.6*cp*c, ty=y-3.6*Math.sin(pitch), tz=z+3.6*cp*sn;
     v.o.visible=live&&!cap; v.o.position.set(x,y,z); v.o.rotation.set(0,_p.h,pitch);
     v.c.visible=live&&cap; if(cap){ v.c.position.set(x,y,z); v.c.rotation.set(0,_p.h,pitch); }
-    if(v.cap&&!cap&&live){ spentCapsule(_p.x,_p.z,_p.h); for(let q=0;q<(REDUCED?14:34);q++) lsEmit(x+rnd(-4,4),waterY+rnd(0,8),z+rnd(-4,4),true); }
-    v.cap=cap;
     // the flame at its tail: large while the booster burns, small in flight; never smaller on the screen than a spark
     v.fl.visible=live&&!cap&&!under;
     if(v.fl.visible){ v.fl.position.set(tx,ty,tz); v.fl.scale.setScalar(Math.max((boost?7:2.6)*(REDUCED?1:rnd(0.85,1.15)),camD*0.005)); v.fl.material.opacity=boost?0.95:0.8; }
@@ -6345,7 +6343,7 @@ function onEvent(e){
     case 'mTurn': say('Missile at its waypoint: it turns in.',0,3); break;
     case 'mUpdate': say('Missile updated: it flies to where the solution now puts the ship.'+(e.lock||e.cloud?' Its seeker searches again.':''),0,4); break;
     case 'silentOff': input.silent=false; mQuiet=true; break;
-    case 'mBreach': MAP.datums.push({x:e.lx,z:e.lz,t:st.t}); sfxNoise(1.6,900,160,0.3,'launch'); splash(x,z,170,17,2.6); flash(e.x,e.z,2,16,0.5); say('Missile away. They will search where it broke the surface.'+(mQuiet?' Silent running is off.':''),1,5); mQuiet=false; break;
+    case 'mBreach': { const m=st.missiles.find(q=>q.id===e.id); spentCapsule(e.x,e.z,m?m.h:0); for(let q=0;q<(REDUCED?14:34);q++) lsEmit(x+rnd(-4,4),waterY+rnd(0,8),z+rnd(-4,4),true); } MAP.datums.push({x:e.lx,z:e.lz,t:st.t}); sfxNoise(1.6,900,160,0.3,'launch'); splash(x,z,170,17,2.6); flash(e.x,e.z,2,16,0.5); say('Missile away. They will search where it broke the surface.'+(mQuiet?' Silent running is off.':''),1,5); mQuiet=false; break;
     case 'chaff': flash(e.x,e.z,CH_ALT,20,0.4); if(d<4000&&camera.position.y>=waterY) for(let j=0;j<14;j++){ const f=j/14; puff(lerp(e.sx,e.x,f)-RS.ox,waterY+lerp(12,CH_ALT,f),lerp(e.sz,e.z,f)-RS.oz,0.4,rnd(0.9,1.6)); }      // the rockets' short trail from the ship
       say('They fired decoys.',0,3); break;
     case 'samFire': if(d<4000) sfxNoise(0.9,700,220,0.12,'launch'); if(e.first) say('Missile engaged by their missile defence.',0,3); break;
