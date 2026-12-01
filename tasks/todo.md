@@ -52,6 +52,8 @@ Today every sensor rule, picture, hunting decision and enemy weapon assumes two 
 
 ## PR 2: the MRCV, its drones and the friendly-picture store (built after PR 1 merges)
 
+claimed-by: stage 2 convoy session 2026-12-01
+
 - **The friendly-picture store**, created only by a mission that has a convoy:
   - up to 3 pictures, none of them with an identity;
   - the threatened flag;
@@ -126,6 +128,7 @@ Today every sensor rule, picture, hunting decision and enemy weapon assumes two 
    - It attacks the boat first if its picture of the boat is firm and the boat is closer than its target.
 7. **Win, lose, stars and time limit.**
    - The time limit is the time the convoy takes to cross its route, plus 5 minutes.
+   - The Archer's last torpedoes rule (see Definitions), with sim checks for: the Archer sunk while its torpedo runs and the torpedo then sinks a convoy ship (loss); the same torpedo misses (win); it only damages a ship (win).
    - A Convoy entry in `PLAYERS` (the scripted hunter), pass marks, 200 random players, and replay.
 8. **Balance rows (design 8.5)**, with the setups below, within 10 points over 40 seeds.
    - **The idle row** is a check, not a tuned rate: the idle player loses on every seed the existing idle check uses (6). The Archer starts close enough to the route to fire before anything can make the convoy threatened.
@@ -145,8 +148,13 @@ Today every sensor rule, picture, hunting decision and enemy weapon assumes two 
 - **Damaged (convoy ship):** it has lost hit points.
 - **Sunk:** out of action. Any convoy ship out of action, from any cause, loses the mission.
 - **Same step (my call):** if a convoy ship is sunk and the Archer is put out of action in the same step, the mission is lost. The convoy lost a ship.
-- **Convoy leaves the area:** every convoy ship still in action has crossed the route's end line. That is a win if none is sunk.
-- **Win credit (my call):** the Archer out of action before any convoy ship is sunk is a win, whoever's weapon did it. A kill by a weapon that is not the boat's adds no score and no hit to the statistics.
+- **The Archer's last torpedoes (the owner's rule, 2026-12-01):** when the Archer is put out of action with any of its torpedoes still in the water, the mission does not end yet. Those torpedoes keep running and homing as before. The mission waits until every one of them has ended (hit, ran out of fuel, or lured away and spent):
+  - if one of them sinks a convoy ship, the mission is lost;
+  - if none does, it is a win. A ship it only damages is not sunk, so that is still a win.
+  - While waiting, the time limit and the convoy leaving the area do not end the mission; the outcome of the last torpedoes decides it.
+  - The boat can still be hit by them and lost while waiting; that is a loss, as always.
+- **Convoy leaves the area:** every convoy ship still in action has crossed the route's end line. That is a win if none is sunk, and if no Archer torpedo is still in the water.
+- **Win credit (my call):** the Archer out of action before any convoy ship is sunk is a win, whoever's weapon did it, once its last torpedoes have ended without sinking a convoy ship (see above). A kill by a weapon that is not the boat's adds no score and no hit to the statistics.
 - **Inside a friendly search area:** the boat's true position is within the drawn radius of a friendly picture at level 2 or better.
 - **Attacked by a friendly:** a friendly light torpedo enters the water, or a friendly helicopter starts an attack run, on a picture with the boat inside its radius.
 - **Identified:** the mast held up at periscope depth for at least 1.5 s within 2 km of the frigate or the MRCV. Drones and the helicopter do not count. The mark lasts 90 s from the last time the mast was held up like this.

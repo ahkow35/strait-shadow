@@ -871,13 +871,23 @@ const V={
   ship:{hp:4,patrol:6,sprint:13,drift:3.5,flee:14,hurt:9,turn:0.06,standoff:1500,searchOff:1100,cueOff:1700,decoys:4,decoyAt:700,decoyOut:220,decoyLife:45,torpRange:700,torpLife:60,torpGap:40},
   helo:{speed:45,alt:24,below:15,fuel:300,torps:2,rearm:35,dwell:17,deckX:-48.2,deckY:4.55,screenMin:700,screenMax:1900,winch:15,rotor:7.4,clear:5,ahead:7},
   // what stands above the water on each kind of ship, for a helicopter to stay clear of: from x0 to x1 along the hull (the bow is +), hw to each side, as high as top. A frigate's flight deck, from aft to x0, is left open.
-  tops:{frigate:{aft:-58,x0:-40,x1:59,hw:7.2,top:46},cargo:{x0:-68,x1:68,hw:11,top:28},merchant:{x0:-55,x1:55,hw:8.7,top:23},fishing:{x0:-14,x1:15,hw:8.5,top:13},hulk:{x0:-42,x1:44,hw:7,top:15}},
+  tops:{frigate:{aft:-58,x0:-40,x1:59,hw:7.2,top:46},cargo:{x0:-68,x1:68,hw:11,top:28},merchant:{x0:-55,x1:55,hw:8.7,top:23},fishing:{x0:-14,x1:15,hw:8.5,top:13},hulk:{x0:-42,x1:44,hw:7,top:15},mrcv:{aft:-72,x0:-50,x1:75,hw:10.5,top:48}},
   buoy:{max:6,life:240,range:900,close:230},
   sonar:{hull:3200,active:1700,guard:900,dip:650,dipPassive:1800,own:5000,heard:3000,torp:2500},
   layer:{min:50,max:80,hull:0.3,active:0.5,buoy:0.5,own:0.6},
   mast:{see:6000,ship:5000,helo:3000,rise:25,fall:12},
   gate:{tracked:45,zone:350,near:350},
   cargo:{speed:5,hurt:3,turn:0.03,noise:0.5},
+  // The MRCV (Victory-class combat vessel), a friend's: about 150 m long (hl, hb: the half length and beam a torpedo has to find), a little slower and louder than a frigate (noise: its curve times this),
+  // with more hit points (6, so three torpedo hits; the frigate has 4) and no weapons. Every figure is a game value chosen for play; none is a real specification.
+  mrcv:{hp:6,speed:5.5,hurt:3.5,turn:0.04,noise:1.15,hl:75,hb:10},
+  // Its drones, which are not ships (they live in st.drones and no weapon, collision or hit ever sees them) and write only to the picture store of their mother ship's side.
+  // reach: a surface drone's hull sonar and ping reach as a share of a frigate's. Surface drones (slot 0, 1, 2) hold a line `ahead` metres ahead of the mother ship, `line` metres apart;
+  // threatened, they fan out to `fanAhead` and `fan` apart. gap: the least distance between two of them, always kept. speed, turn: the most they make (m/s, rad/s). ping: seconds between pings
+  // (staggered: the first ping of slot n comes `first[n]` of the shortest interval in). Air drones fly round the mother ship at `hold` metres; threatened, they sweep out and in between the two `sweep`
+  // radii, going round at `spin` and out and in at `swing` (rad/s), at most `air` m/s; sight: how far they see a mast or a surfaced boat; alt: how high (metres).
+  drone:{reach:0.6,ahead:3000,line:1800,fanAhead:3500,fan:3000,gap:1500,speed:7,turn:0.4,ping:[60,90],first:[0.4,0.7,1],hold:1200,sweep:[1500,5000],spin:0.004,swing:0.0105,air:25,sight:1500,alt:80},
+  friend:{max:3},      // the friendly picture store holds at most this many pictures
   strait:{clear:1800,away:360},
   patrol:{points:100,gap:240,gapMin:120,range:3300,restock:45,gone:150,max:3,lost:6500},
   // neutral traffic: hl and hb are the half length and half beam a torpedo has to find; fine is what a hit costs in Free Patrol
@@ -895,7 +905,7 @@ const V={
   // classification: how fast listening builds it up, and how much of it shows the shaft rate and the blade count
   ident:{base:0.014,sig:0.075,shaft:0.35,blades:0.7},
   // sound signatures: shaft turns a minute at rest and per unit of speed, and blades on the propeller
-  sig:{frigate:{idle:6,turn:17,blades:5},cargo:{idle:8,turn:12,blades:4},merchant:{idle:10,turn:11,blades:5},fishing:{idle:60,turn:55,blades:3},hulk:{idle:0,turn:0,blades:0},submarine:{idle:30,turn:40,blades:7}},
+  sig:{frigate:{idle:6,turn:17,blades:5},cargo:{idle:8,turn:12,blades:4},merchant:{idle:10,turn:11,blades:5},fishing:{idle:60,turn:55,blades:3},hulk:{idle:0,turn:0,blades:0},submarine:{idle:30,turn:40,blades:7},mrcv:{idle:5,turn:15,blades:6}},
   // The Duel: the Archer-class submarine. Every figure is a game value chosen for play; none is a real specification.
   // hl, hb, hh: half its length, beam and height (a hull about 60 m long, smaller than the boat's). hp: one torpedo puts it out of action. noise: its noise is the boat's curve times this.
   // sonar: its hull sonar reaches this share of a frigate's. Speeds (m/s): creep, close (on a contact), listen (all but stopped), sprint and evade; turn and dive (m/s) as it manoeuvres.
@@ -933,7 +943,7 @@ const V={
     // water above 0.6 quenching it, smoke made and spread and cleared per second, crew hurt per second per unit of smoke, systems worn per second,
     // noise per unit of fire, seconds a sealed section takes to starve its fire, and seconds of smoke everywhere that end the mission
     bed:{scrape:0.1, breach:0.8, stress:0.3, settle:1.5, cd:6},   // game values: severity (speed / Flank)² below which it is a scrape; breach and stress at severity 1; slowest sink that lands hard
-    ship:{sail:6.5, draft:{frigate:5, cargo:9, merchant:8, fishing:3.5, hulk:6}, breach:0.15, sev:0.35, cd:10},  // game values: the fin's height above the depth gauge's point; each kind's draft; the fin strike
+    ship:{sail:6.5, draft:{frigate:5, cargo:9, merchant:8, fishing:3.5, hulk:6, mrcv:6.5}, breach:0.15, sev:0.35, cd:10},  // game values: the fin's height above the depth gauge's point; each kind's draft; the fin strike
     bio:{near:12, depth:8, sev:0.12, cd:30},                      // game values: how close to a pod of whales counts as a bump, and how hard it is
     blow:{lift:6, deep:250, air:40, float:2.5, tanks:0.7, confirm:2, noise:2, vent:15, ventWater:0.5},
     // blow: upward drive of the air (m/s) at the surface, falling to nothing at `deep`; seconds of air; buoyancy of dry tanks; share left with the forward tanks ruptured;
@@ -985,8 +995,8 @@ const bandDepth=(layer,above)=>above?Math.max(V.band.above,layer/2):layer+V.band
 // side's (the frigates, the high-value ship they guard, and the hulk that is there to be fired on). A helicopter and a sonobuoy are on the side of the ship that owns
 // them (see unitSide); one of the other side's carries no mark of its own.
 function sideOf(o){ return typeof o.side==='number'?(o.side===0?'player':o.side===2?'friend':'opfor'):o.neutral?'neutral':o.convoy?'friend':'opfor'; }
-// the ships that hunt submarines: the warships of the other side and of a friend. The high-value ship and the hulk hunt nothing.
-const hunts=s=>s.kind==='frigate'&&(sideOf(s)==='opfor'||sideOf(s)==='friend');
+// the ships that hunt submarines: the warships of the other side and of a friend, and the MRCV when it is a friend's (it has no part on the other side yet). The high-value ship and the hulk hunt nothing.
+const hunts=s=>(s.kind==='frigate'&&(sideOf(s)==='opfor'||sideOf(s)==='friend'))||(s.kind==='mrcv'&&sideOf(s)==='friend');
 // the ships hostile to the boat, whose picture of it is the shown one (st.enemy): the other side's warships only. Today that is every frigate.
 const hostile=s=>s.kind==='frigate'&&sideOf(s)==='opfor';
 // where an escort belongs: so far ahead of the ship it guards and so far off its starboard side
@@ -1579,6 +1589,7 @@ function createSim(opts){
   function torpById(i){ for(const t of st.torps) if(t.id===i) return t; return null; }
   function addShip(o){
     if(o.kind==='submarine') return addSub(o);
+    if(o.kind==='mrcv') return addMrcv(o);
     // three kinds: a frigate hunts, a cargo ship (the high-value ship) only steams along its route, a hulk drifts
     const kind=o.kind==='hulk'||o.kind==='cargo'?o.kind:'frigate', hulk=kind==='hulk', fr=kind==='frigate';
     const s={id:st.nextId++,kind:kind,target:!!o.target,x:o.x,z:o.z,h:o.h||0,speed:hulk?0:fr?V.ship.patrol:V.cargo.speed,hp:hulk?1:V.ship.hp,max:hulk?1:V.ship.hp,out:false,outT:0,mode:hulk?'adrift':'patrol',
@@ -1599,6 +1610,14 @@ function createSim(opts){
     s.noise=hullNoise(s.speed,s.depth)*A.noise;
     st.ships.push(s); return s;
   }
+  // The MRCV: a warship with no weapons. Given the convoy mark it is a friend; it holds its route like the high-value ship does. A ship record of the same shape as a frigate's.
+  function addMrcv(o){
+    const M=V.mrcv, s={id:st.nextId++,kind:'mrcv',target:!!o.target,x:o.x,z:o.z,h:o.h||0,speed:M.speed,hp:M.hp,max:M.hp,out:false,outT:0,mode:'patrol',
+      wp:o.wp||[],wi:o.wi||0,sprint:false,sdT:0,circ:1,pingT:3,threat:0,fleeT:0,fleeH:0,seenT:-1,sighted:false,noise:M.noise*0.5,cm:0,cmCd:0,tubeCd:15,guard:false,
+      sam:0,gun:false,chaff:0,chaffT:0,busy:false,gunAt:0,escort:null,wave:o.wave||0,scored:false,neutral:false,ident:0,known:false,hl:M.hl,hb:M.hb};
+    if(o.convoy) s.convoy=true;
+    st.ships.push(s); return s;
+  }
   // neutral traffic: it follows its route and reacts to nothing. It takes its numbers from the second stream and its ids from their own range.
   function addNeutral(kind,x,z,wp){
     kind=kind==='fishing'?'fishing':'merchant'; const N=V.neutral[kind];
@@ -1611,6 +1630,7 @@ function createSim(opts){
     let k=st.ships.indexOf(s); if(k>=0) st.ships.splice(k,1);
     for(k=st.helos.length-1;k>=0;k--) if(st.helos[k].ship===s.id) st.helos.splice(k,1);
     for(k=st.tracks.length-1;k>=0;k--) if(st.tracks[k].id===s.id) st.tracks.splice(k,1);
+    if(st.drones) for(k=st.drones.length-1;k>=0;k--) if(st.drones[k].ship===s.id) st.drones.splice(k,1);
     emit('shipGone',{ship:s.id});
   }
   // screen: the helicopter is already flying and keeps dipping its sonar around the ship even when nobody suspects anything
@@ -1692,13 +1712,16 @@ function createSim(opts){
   // The picture a hunter acts on: a ship that carries one of its own (the Archer) hunts on it, unannounced; every other hunter of the other side shares the shown
   // one, st.enemy. A helicopter or a sonobuoy goes by its ship. A friend is to carry a picture of its own: none of them writes the shown one.
   const picOf=u=>(ownShip(u)||u).pic||st.enemy;
+  // Where a hunter writes what it hears. The same as picOf, except that a friend writes the friendly picture store when the mission has one (see friendDetect), which has no
+  // one picture to act on: what a friend then decides from is for the friendly side's own rules.
+  const sinkOf=u=>(ownShip(u)||u).pic||(st.friend&&unitSide(u)==='friend'?st.friend:st.enemy);
   // whether the boat's sonar hears this torpedo now, by the listening rule (see listen): what is not heard is not reported
   const audible=t=>Math.hypot(t.x-st.player.x,t.z-st.player.z)<V.sonar.torp;
   // what a heavy torpedo's target holds while it follows the submarine it hunts, which has no ship id
   const SUB=-1;
   for(let i=0;i<V.tubes;i++){ const w=i<V.load.t?'torpedo':'missile'; st.player.tube.push({s:w,w:w,to:'',q:'',t:0}); }
   tubeCount();
-  const API={st:st,rr:rr,rr2:rr2,rr3:rr3,rr4:rr4,addBio:addBio,addShip:addShip,addNeutral:addNeutral,addHelo:addHelo,removeShip:removeShip,detect:(kind,x,z)=>detect(st.enemy,true,kind,x,z),detectSub:(s,kind,x,z)=>detect(s.pic,false,kind,x,z),end:end,emit:emit};
+  const API={st:st,rr:rr,rr2:rr2,rr3:rr3,rr4:rr4,addBio:addBio,addShip:addShip,addNeutral:addNeutral,addHelo:addHelo,removeShip:removeShip,detect:(kind,x,z)=>detect(st.enemy,true,kind,x,z),detectSub:(s,kind,x,z)=>detect(s.pic,false,kind,x,z),end:end,emit:emit,friend:friendStore,addDrone:addDrone,addDrones:addDrones};
   M.setup(API);
   if(M.traffic) M.traffic(API);
   if(M.endless){ for(let i=0;i<V.bio.max;i++){ st.lifeT=0; lifeAround(); } } else seaLife(API,M.life,M.reach||3300);
@@ -1711,22 +1734,56 @@ function createSim(opts){
   // Each sensor is also told the submarine it listens for (q, in the shape subView gives it): the boat unless given.
   // kinds: 'cue' is a bearing only, 'area' a rough position, 'fix' a firm position. (sx,sz) is the sensor that heard it; (tx,tz) is what it heard, the boat unless given.
   function detect(tr,shown,kind,sx,sz,tx,tz){
-    const p=st.player; let err, lvl, nx, nz;
-    if(tx===undefined){ tx=p.x; tz=p.z; }
+    const p=st.player; if(tx===undefined){ tx=p.x; tz=p.z; }
+    const m=measure(kind,sx,sz,tx,tz);
+    if(tr===st.friend) friendDetect(kind,m); else fold(tr,shown,kind,m);
+  }
+  // what a sensor makes of a detection: where it puts the position and how sure it is (the error radius). A bearing alone puts it a random way along the line, a ping or a sighting close.
+  function measure(kind,sx,sz,tx,tz){
+    let err, nx, nz;
     if(kind==='cue'){
-      tr.cues++; lvl=tr.cues>=4?2:1;
       const b=brg(sx,sz,tx,tz)+rr(-0.12,0.12), d=Math.max(500,Math.hypot(tx-sx,tz-sz)*rr(0.55,1.45));
       nx=sx+Math.cos(b)*d; nz=sz-Math.sin(b)*d; err=Math.max(400,0.5*d);
     }else{
-      err=kind==='fix'?45:260; lvl=kind==='fix'?3:2;
+      err=kind==='fix'?45:260;
       const a=rr(0,TAU), r=err*Math.sqrt(rng()); nx=tx+Math.cos(a)*r; nz=tz+Math.sin(a)*r;
-      if(kind==='fix') tr.fixAge=0;
     }
-    if(tr.base===0||err<=tr.err||lvl>tr.base){ tr.x=nx; tr.z=nz; tr.err=err; }
+    return {x:nx,z:nz,err:err};
+  }
+  // what a picture does with a detection: it takes the new position when that is as sure as the old or the level rises, and the level only ever rises here
+  function fold(tr,shown,kind,m){
+    let lvl;
+    if(kind==='cue'){ tr.cues++; lvl=tr.cues>=4?2:1; }
+    else{ lvl=kind==='fix'?3:2; if(kind==='fix') tr.fixAge=0; }
+    if(tr.base===0||m.err<=tr.err||lvl>tr.base){ tr.x=m.x; tr.z=m.z; tr.err=m.err; }
     tr.age=0;
     if(lvl>tr.base) tr.base=lvl;
     if(shown&&st.stats.firstAlert<0) st.stats.firstAlert=st.t;
   }
+  // The friendly picture store (st.friend, made only by a mission that has a convoy): up to V.friend.max pictures, none of which says what it is of. A detection at area or fix level
+  // updates the nearest picture whose circle (its error radius) holds the new position, and starts a new picture when none does; with the store full it updates the nearest instead.
+  // A bearing alone only refreshes the nearest picture, and starts one only when there is none, so that bearings cannot fill the slots with ghosts of one boat.
+  function friendDetect(kind,m){
+    const L=st.friend.pics; let near=null, nd=1e18, held=null, hd=1e18;
+    for(const q of L){ const d=Math.hypot(m.x-q.x,m.z-q.z); if(d<nd){ nd=d; near=q; } if(d<q.err&&d<hd){ hd=d; held=q; } }
+    let tr=kind==='cue'?near:held||(L.length>=V.friend.max?near:null);
+    if(!tr){ tr={base:0,level:0,x:0,z:0,err:0,age:0,fixAge:0,cues:0}; L.push(tr); }
+    fold(tr,false,kind,m);
+  }
+  // a noisemaker pulls the friendly picture nearest to it, and starts one when there is none
+  function lureFriend(dc){
+    const L=st.friend.pics; let near=null, nd=1e18;
+    for(const q of L){ const d=Math.hypot(dc.x-q.x,dc.z-q.z); if(d<nd){ nd=d; near=q; } }
+    if(!near){ near={base:0,level:0,x:0,z:0,err:0,age:0,fixAge:0,cues:0}; L.push(near); }
+    lure(near,false,dc);
+  }
+  // every step: the friendly pictures age like the other side's, and one that falls to level 0 is removed
+  function stepFriend(dt){
+    const L=st.friend.pics;
+    for(let k=L.length-1;k>=0;k--){ stepEnemy(L[k],false,dt); if(L[k].base===0) L.splice(k,1); }
+  }
+  // The friendly picture store, made the first time it is asked for: the pictures, whether the convoy is threatened (set by the mission) and the identify timer.
+  function friendStore(){ return st.friend||(st.friend={pics:[],threatened:false,identT:0}); }
   // a fixed roll between 0 and 1 for a pair of things: the same answer every time it is asked
   function luck(a,b){ let h=(Math.imul(a,73856093)^Math.imul(b,19349663)^seed)>>>0; h=Math.imul(h^(h>>>15),0x85ebca6b)>>>0; h=Math.imul(h^(h>>>13),0xc2b2ae35)>>>0; return ((h^(h>>>16))>>>0)/4294967296; }
   // a noisemaker of that side (the boat's unless given) within r of a point
@@ -1738,6 +1795,7 @@ function createSim(opts){
   }
   // a noisemaker is the loudest thing around: unless they hold a firm, fresh position, it pulls their attention to itself
   function lure(tr,shown,dc){
+    if(tr===st.friend){ lureFriend(dc); return; }
     if(tr.base>=3&&tr.fixAge<8) return;
     tr.x=dc.x+rr(-80,80); tr.z=dc.z+rr(-80,80); tr.err=260; tr.age=0;
     if(tr.base<1){ tr.base=1; tr.cues=Math.max(tr.cues,1); if(shown&&st.stats.firstAlert<0) st.stats.firstAlert=st.t; }
@@ -1768,39 +1826,41 @@ function createSim(opts){
   // which leaves out the torpedo coming in (one look a second at those).
   // The Archer listens the same way with a smaller hull sonar (V.archer.sonar of the reach), and the layer cuts across it only when the two boats are on opposite sides of it.
   // It has no radar: it sees a boat on the surface or a raised mast only while it is at periscope depth itself, by the frigate's rule.
+  // A surface drone (see stepDrones) is given the same rule with V.drone.reach of the reach, and no radar or lookout: it only listens, and a torpedo coming in is no concern of its own.
   function shipSense(s,tr,shown,d,deep,q,again){
-    const p=q||st.player, S=V.sonar, sub=s.kind==='submarine', eyes=!sub||s.depth<=V.mastDepth;
+    const p=q||st.player, S=V.sonar, sub=s.kind==='submarine', dr=s.kind==='sdrone', rch=dr?V.drone.reach:1, eyes=!dr&&(!sub||s.depth<=V.mastDepth);
     // hull sonar listening: deaf astern, deafened by the ship's own speed, and much worse at hearing a boat below the layer
     const astern=Math.abs(wrap(brg(s.x,s.z,p.x,p.z)-s.h))>PI-0.6, hear=clamp(1.15-0.065*s.speed,0.3,1);
-    const R=S.hull*(sub?V.archer.sonar:1)*Math.sqrt(Math.min(p.noise,2))*hear*(astern?0.35:1)*deep*((sub?p.below!==s.depth>st.layer:p.below)?V.layer.hull:1)*D.det;
+    const R=S.hull*(sub?V.archer.sonar:1)*rch*Math.sqrt(Math.min(p.noise,2))*hear*(astern?0.35:1)*deep*((sub?p.below!==s.depth>st.layer:p.below)?V.layer.hull:1)*D.det;
     if(d<R){ const x=d/R; if(rng()<0.5*Math.pow(1-x,1.2)){ detect(tr,shown,x<0.15?'fix':x<0.4?'area':'cue',s.x,s.z,p.x,p.z); if(sub) s.pBelow=p.below; } }
     // radar and lookouts see a boat on the surface, and now and then a mast
     if(eyes&&p.depth<V.surfaced&&d<7000&&rng()<0.2*D.det) detect(tr,shown,'fix',s.x,s.z,p.x,p.z);
     else if(eyes&&p.mast&&d<V.mast.ship&&rng()<(0.006+0.07*p.expo)*D.det){ detect(tr,shown,p.expo>0.6?'fix':'area',s.x,s.z,p.x,p.z); if(shown) emit('mastSeen',{by:'ship'}); }
     // a torpedo coming in is loud, and the line it comes down points back toward whoever fired it
-    if(!s.threat&&!again) for(const t of st.torps){
-      if(sideOf(t)!==sideOf(s)&&Math.hypot(t.x-s.x,t.z-s.z)<V.torp.heard*(sub?V.archer.ears:1)*(t.deep&&t.depth>=V.attack.deep.quiet?V.attack.deep.hear:1)&&rng()<0.4){ s.threat=t.id; detect(tr,shown,'cue',s.x,s.z,2*t.x-s.x,2*t.z-s.z); if(shown) emit('shipEvade',{ship:s.id}); break; }
+    if(!s.threat&&!again&&!dr) for(const t of st.torps){
+      if(sideOf(t)!==unitSide(s)&&Math.hypot(t.x-s.x,t.z-s.z)<V.torp.heard*(sub?V.archer.ears:1)*(t.deep&&t.depth>=V.attack.deep.quiet?V.attack.deep.hear:1)&&rng()<0.4){ s.threat=t.id; detect(tr,shown,'cue',s.x,s.z,2*t.x-s.x,2*t.z-s.z); if(shown) emit('shipEvade',{ship:s.id}); break; }
     }
     // so is a noisemaker
-    for(const dc of st.decoys){ if(sideOf(dc)===subSide(p)&&Math.hypot(dc.x-s.x,dc.z-s.z)<S.hull*0.6*hear*D.det&&rng()<0.25) lure(tr,shown,dc); }
+    for(const dc of st.decoys){ if(sideOf(dc)===subSide(p)&&Math.hypot(dc.x-s.x,dc.z-s.z)<S.hull*0.6*hear*D.det*rch&&rng()<0.25) lure(tr,shown,dc); }
   }
   // once a second: every enemy sensor gets a chance to pick up each submarine it hunts, onto the picture its group acts on
+  // shrimp noise around a submarine hides it from everything that only listens (a ping still finds it)
+  const deepOf=q=>(1-0.35*clamp((q.depth-20)/130,0,1))*(1-V.shrimp.cut*q.mask);
   function sense(){
-    // shrimp noise around a submarine hides it from everything that only listens (a ping still finds it)
-    const p=st.player, deepOf=q=>(1-0.35*clamp((q.depth-20)/130,0,1))*(1-V.shrimp.cut*q.mask);
+    const p=st.player;
     const hear=(s,tr)=>eachSub(sideOf(s),(q,again)=>shipSense(s,tr,tr===st.enemy,Math.hypot(q.x-s.x,q.z-s.z)||1,deepOf(q),q,again));
     for(const s of st.ships){
       const d=Math.hypot(p.x-s.x,p.z-s.z)||1;
       // the Archer hunts with a picture of its own that nobody else shares and the captain is never shown; a submerged boat is never sighted through the mast
-      if(s.kind==='submarine'){ if(!s.out) hear(s,picOf(s)); continue; }
+      if(s.kind==='submarine'){ if(!s.out) hear(s,sinkOf(s)); continue; }
       // the raised mast shows the boat every ship in sight, whatever state it is in
       if(p.mast&&p.mastT>=1.5&&d<V.mast.see){ s.seenT=st.t+2.5; if(!s.sighted){ s.sighted=true; emit('sighted',{ship:s.id,kind:s.kind,x:s.x,z:s.z}); } }
       if(s.out||!hunts(s)) continue;
-      hear(s,picOf(s));
+      hear(s,sinkOf(s));
     }
     for(const h of st.helos){
       if(h.phase==='deck'||h.phase==='spinup'||h.phase==='spindown') continue;
-      const tr=picOf(h), shown=tr===st.enemy;
+      const tr=sinkOf(h), shown=tr===st.enemy;
       eachSub(unitSide(h),q=>{
         const d=Math.hypot(q.x-h.x,q.z-h.z);
         if(q.depth<V.surfaced&&d<3500&&rng()<0.3*D.det) detect(tr,shown,'fix',h.x,h.z,q.x,q.z);
@@ -1809,13 +1869,24 @@ function createSim(opts){
     }
     // sonobuoys listen near the surface: short range, worse across the layer, but a boat passing very close is heard however quiet it is
     for(const b of st.buoys){
-      const tr=picOf(b), shown=tr===st.enemy;
+      const tr=sinkOf(b), shown=tr===st.enemy;
       eachSub(unitSide(b),q=>{
         const d=Math.hypot(q.x-b.x,q.z-b.z)||1, R=V.buoy.range*Math.sqrt(Math.min(q.noise,2))*deepOf(q)*(q.below?V.layer.buoy:1)*D.det;
         if(d<R&&rng()<0.4*Math.pow(1-d/R,1.2)) detect(tr,shown,d<0.35*R?'area':'cue',b.x,b.z,q.x,q.z);
         else if(d<V.buoy.close&&rng()<0.08*(q.below?0.5:1)*D.det) detect(tr,shown,'cue',b.x,b.z,q.x,q.z);
       });
     }
+    // drones: each listens or looks for every submarine its mother ship's side hunts, as long as the mother ship is afloat
+    if(st.drones) for(const d of st.drones){ const m=shipById(d.ship); if(m&&!m.out) eachSub(unitSide(d),(q,again)=>droneSense(d,q,again)); }
+  }
+  // What a drone picks up of one submarine q (in the shape subView gives) in that second, written to the picture store of its mother ship's side.
+  // A surface drone listens with a hull sonar (the shipSense rule at a short reach); an air drone sees a surfaced boat or a raised mast within V.drone.sight (the helicopter's rule).
+  function droneSense(d,q,again){
+    const tr=sinkOf(d), shown=tr===st.enemy;
+    if(d.kind==='sdrone'){ shipSense(d,tr,shown,Math.hypot(q.x-d.x,q.z-d.z)||1,deepOf(q),q,again); return; }
+    const r=Math.hypot(q.x-d.x,q.z-d.z);
+    if(q.depth<V.surfaced&&r<V.drone.sight&&rng()<0.3*D.det) detect(tr,shown,'fix',d.x,d.z,q.x,q.z);
+    else if(q.mast&&r<V.drone.sight&&rng()<(0.008+0.1*q.expo)*D.det){ detect(tr,shown,'fix',d.x,d.z,q.x,q.z); if(shown) emit('mastSeen',{by:'drone'}); }
   }
 
   /* ---------- the player's boat ---------- */
@@ -2953,6 +3024,13 @@ function createSim(opts){
       if(w) s.h=turnTo(s.h,brg(s.x,s.z,w.x,w.z),V.cargo.turn*dt);
       s.speed+=((s.hp<V.ship.hp?V.cargo.hurt:V.cargo.speed)-s.speed)*(1-Math.exp(-dt*0.2));
     }
+    else if(s.kind==='mrcv'){
+      // the MRCV holds its route whatever happens (it fights nothing yet); a hit slows it
+      let w=s.wp[s.wi];
+      if(w&&s.wi<s.wp.length-1&&Math.hypot(w.x-s.x,w.z-s.z)<250){ s.wi++; w=s.wp[s.wi]; }
+      if(w) s.h=turnTo(s.h,brg(s.x,s.z,w.x,w.z),V.mrcv.turn*dt);
+      s.speed+=((s.hp<V.mrcv.hp?V.mrcv.hurt:V.mrcv.speed)-s.speed)*(1-Math.exp(-dt*0.2));
+    }
     else{
       let wantH=s.h, wantV=S.patrol;
       const th=s.threat?torpById(s.threat):null; if(s.threat&&!th) s.threat=0;
@@ -3010,7 +3088,62 @@ function createSim(opts){
       }
     }
     s.x+=Math.cos(s.h)*s.speed*dt; s.z-=Math.sin(s.h)*s.speed*dt;
-    s.noise=s.neutral?V.neutral[s.kind].noise:s.kind==='cargo'?V.cargo.noise:0.2+0.8*Math.pow(clamp(s.speed/13,0,1),1.3);
+    s.noise=s.neutral?V.neutral[s.kind].noise:s.kind==='cargo'?V.cargo.noise:(s.kind==='mrcv'?V.mrcv.noise:1)*(0.2+0.8*Math.pow(clamp(s.speed/13,0,1),1.3));
+  }
+
+  /* ---------- drones ---------- */
+  // A drone is in st.drones, a list that exists only once a mission makes one: never in st.ships, so no weapon, collision or hit ever sees it, and it cannot be sunk.
+  // It belongs to a mother ship (ship) and acts for that ship's side. A surface drone ('sdrone') has a slot 0, 1 or 2 across the line it holds; an air drone ('adrone') a slot 0 or 1 and a phase.
+  function addDrone(ship,kind,slot){
+    if(!st.drones) st.drones=[];
+    const DR=V.drone, air=kind==='adrone', d={id:st.nextId++,kind:air?'adrone':'sdrone',ship:ship.id,slot:slot||0,x:ship.x,z:ship.z,h:ship.h,speed:ship.speed,pingT:0};
+    if(air){ d.ph=d.slot*PI; d.alt=DR.alt; const q=airPoint(d,ship,false); d.x=q.x; d.z=q.z; }
+    else{ const q=station(ship,{ahead:DR.ahead,side:(d.slot-1)*DR.line}); d.x=q.x; d.z=q.z; d.pingT=DR.ping[0]*DR.first[Math.min(d.slot,DR.first.length-1)]; }
+    st.drones.push(d); return d;
+  }
+  // the usual set for a mother ship: three surface drones and two air drones
+  function addDrones(ship){ const l=[]; for(let i=0;i<3;i++) l.push(addDrone(ship,'sdrone',i)); for(let i=0;i<2;i++) l.push(addDrone(ship,'adrone',i)); return l; }
+  // where an air drone makes for: round its mother ship at the holding radius, or, with the convoy threatened, out and in between the sweep radii
+  function airPoint(d,m,thr){
+    const DR=V.drone, a=d.ph+DR.spin*st.t, mid=(DR.sweep[0]+DR.sweep[1])/2, r=thr?mid+(DR.sweep[1]-DR.sweep[0])/2*Math.sin(DR.swing*st.t+d.ph):DR.hold;
+    return {x:m.x+Math.cos(a)*r,z:m.z-Math.sin(a)*r};
+  }
+  function dronePing(d){
+    const DR=V.drone, p=st.player, tr=sinkOf(d), dd=Math.hypot(p.x-d.x,p.z-d.z);
+    d.pingT=rr(DR.ping[0],DR.ping[1]);
+    emit('ping',{src:'drone',id:d.id,x:d.x,z:d.z,d:dd}); heardPing('drone',d.x,d.z,dd);
+    eachSub(unitSide(d),q=>{ const dq=Math.hypot(q.x-d.x,q.z-d.z), Ra=V.sonar.active*DR.reach*(q.below?V.layer.active:1)*D.det;
+      if(dq<Ra&&rng()<0.85*(1-dq*dq/(Ra*Ra))*(1-0.5*clamp((q.depth-30)/120,0,1))) activeFix(tr,tr===st.enemy,d.x,d.z,q); });
+  }
+  function stepDrones(dt){
+    const DR=V.drone;
+    for(const d of st.drones){
+      const m=shipById(d.ship);
+      if(!m||m.out){ d.speed*=Math.exp(-dt*0.3); if(d.kind==='sdrone'){ d.x+=Math.cos(d.h)*d.speed*dt; d.z-=Math.sin(d.h)*d.speed*dt; } continue; }
+      const thr=unitSide(d)==='friend'&&!!st.friend&&st.friend.threatened;
+      if(d.kind==='sdrone'){
+        // hold its place in the line ahead of the mother ship (wider and further out once the convoy is threatened), no faster than a drone goes
+        const q=station(m,{ahead:thr?DR.fanAhead:DR.ahead,side:(d.slot-1)*(thr?DR.fan:DR.line)}), far=Math.hypot(q.x-d.x,q.z-d.z), along=(q.x-d.x)*Math.cos(m.h)-(q.z-d.z)*Math.sin(m.h);
+        d.h=turnTo(d.h,far>20?brg(d.x,d.z,q.x,q.z):m.h,DR.turn*dt);
+        d.speed+=(clamp(m.speed+along*0.01,0,DR.speed)-d.speed)*(1-Math.exp(-dt*0.25));
+        d.x+=Math.cos(d.h)*d.speed*dt; d.z-=Math.sin(d.h)*d.speed*dt;
+        d.pingT-=dt; if(d.pingT<=0) dronePing(d);
+      }else{
+        const q=airPoint(d,m,thr), dx=q.x-d.x, dz=q.z-d.z, L=Math.hypot(dx,dz), v=Math.min(DR.air,L*0.5);
+        const vx=(L>0?dx/L*v:0)+Math.cos(m.h)*m.speed, vz=(L>0?dz/L*v:0)-Math.sin(m.h)*m.speed;
+        d.x+=vx*dt; d.z+=vz*dt; d.speed=Math.hypot(vx,vz);
+        if(d.speed>1) d.h=turnTo(d.h,Math.atan2(-vz,vx),2*dt);
+      }
+    }
+    // the gap: two surface drones of one mother ship are never nearer than V.drone.gap. A pair that has come nearer is pushed apart along the line between them, the later slot moving.
+    for(let pass=0;pass<4;pass++) for(const b of st.drones){
+      if(b.kind!=='sdrone') continue;
+      for(const a of st.drones){
+        if(a===b||a.kind!=='sdrone'||a.ship!==b.ship||a.slot>b.slot) continue;
+        const dx=b.x-a.x, dz=b.z-a.z, L=Math.hypot(dx,dz);
+        if(L<DR.gap){ const k=(DR.gap+1)/(L||1); if(L>0){ b.x=a.x+dx*k; b.z=a.z+dz*k; } else b.x=a.x+DR.gap+1; }
+      }
+    }
   }
 
   /* ---------- helicopter ---------- */
@@ -3158,7 +3291,7 @@ function createSim(opts){
     p.speed*=Math.exp(-dt*0.4); p.vd*=Math.exp(-dt*2); p.x+=Math.cos(p.h)*p.speed*dt; p.z-=Math.sin(p.h)*p.speed*dt;
     for(const s of st.ships){
       if(s.out||s.kind==='hulk'||s.kind==='submarine'){ if(s.out) s.outT+=dt; s.speed*=Math.exp(-dt*0.3); }
-      else s.speed+=((s.neutral?V.neutral[s.kind].speed:s.kind==='cargo'?V.cargo.speed:V.ship.patrol)-s.speed)*(1-Math.exp(-dt*0.25));
+      else s.speed+=((s.neutral?V.neutral[s.kind].speed:s.kind==='cargo'?V.cargo.speed:s.kind==='mrcv'?V.mrcv.speed:V.ship.patrol)-s.speed)*(1-Math.exp(-dt*0.25));
       s.x+=Math.cos(s.h)*s.speed*dt; s.z-=Math.sin(s.h)*s.speed*dt;
     }
     for(const h of st.helos){
@@ -3193,6 +3326,7 @@ function createSim(opts){
     stepDamage(dt); pSeal=inp.seal;
     for(const s of st.ships) stepShip(s,dt,picOf(s));
     for(const h of st.helos) stepHelo(h,dt,picOf(h));
+    if(st.drones) stepDrones(dt);
     for(const b of st.bios) stepBio(b,dt);
     pickWeapon();
     for(let k=st.torps.length-1;k>=0;k--){ const t=st.torps[k]; if(!(weaponOf(t)==='heavy'?stepHeavyTorp(t,dt):stepLightTorp(t,dt))) st.torps.splice(k,1); }
@@ -3204,6 +3338,7 @@ function createSim(opts){
     // with the Control room damaged the plot is kept up only every other second
     senseT+=dt; if(senseT>=1){ senseT-=1; if(M.endless) lifeAround(); sense(); if(!(dm.on&&worn(dm.sec[1]))||(dm.listenN++&1)===0) listen(); }
     stepEnemy(st.enemy,true,dt);
+    if(st.friend) stepFriend(dt);
     for(const s of st.ships) if(s.pic){ stepEnemy(s.pic,false,dt); if(s.pic.base>=2){ s.heard=true; if(s.kind==='submarine') st.subHeard=true; } }      // subHeard outlasts the Archer's record, which a Free Patrol removes in time
     if(!st.over) M.tick(API);
     if(!st.over&&!M.endless&&st.t>=st.timeLimit-1e-6) end('lose',M.timeout||'Mission failed: out of time.');
@@ -3221,7 +3356,7 @@ function createSim(opts){
     return {ok:!g.why,why:g.why,text:g.why?MSG[g.why]:'',route:g.why?0:g.route,direct:!g.why&&g.direct,ax:g.why?0:g.q.x,az:g.why?0:g.q.z,wx:g.leg?g.leg.wx:0,wz:g.leg?g.leg.wz:0}; };
   // pictures: the picture rules themselves, each told which picture to write and whether it is the shown one. The game reaches them only through step; they are
   // handed out so that a test can run them on a picture that is not the shown one.
-  return {step:step,state:st,events:events,seabed:(x,z)=>bedDepth(st.bed,x,z),shrimp:(x,z)=>shrimpAt(st.bed,x,z),plan:planOut,gate:gateOut,
+  return {step:step,state:st,events:events,api:API,seabed:(x,z)=>bedDepth(st.bed,x,z),shrimp:(x,z)=>shrimpAt(st.bed,x,z),plan:planOut,gate:gateOut,
     pictures:{detect:detect,activeFix:activeFix,lure:lure,decay:stepEnemy,shipSense:shipSense,dipPing:dipPing}};
 }
 // Time compression lives outside the simulation: a frame of real time is simply worth more fixed steps. clock.acc carries what is left over.
