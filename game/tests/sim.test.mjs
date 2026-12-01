@@ -2198,6 +2198,31 @@ if (want('sides')) {
   const lost = widow(true), held = widow(false);
   parts.push([lost.wire === false && lost.there && lost.off < V.wire.len && lost.cuts === 0 && !lost.said && lost.runs && held.wire === true && held.there && held.runs,
     'a heavy torpedo whose owning ship is out of action but still there (' + lost.off.toFixed(0) + ' m off, the wire ' + V.wire.len + ' m long) drops its wire on the next step and runs on, with no wire cut reported or counted; with that ship afloat the wire holds']);
+  // A twin world (the Convoy plan, PR 1): Silent Hunt with a frigate on guard and its helicopter put 600 m from the Archer, and the boat 30 km away. In one world
+  // the frigate carries the convoy mark and a picture of its own, so it is a friend and hunts every submarine not on its side; in its twin it carries the same
+  // picture and no mark, so it is the other side's and hunts only the boat, as every frigate does today. The Archer is held still, deaf and 20 m down, so nothing
+  // hangs on what it does (much deeper, a torpedo that splashes right over it loses it as it dives, since Silent Hunt does not give it st.keen). inject: a light torpedo of the frigate's side is put 100 m from the Archer at its depth, pointing at it, and runs 20 s.
+  const twin = (friend, inject) => { const A = V.archer, s0 = MISSIONS.duel.setup, son = A.sonar, ears = A.ears; let f = null;
+    MISSIONS.duel.setup = G => { s0(G); const a = G.st.ships.find(q => q.kind === 'submarine');
+      f = G.addShip({ x: a.x + Math.cos(a.h) * 600, z: a.z - Math.sin(a.h) * 600, h: a.h, guard: true, wp: [{ x: a.x + 3000, z: a.z }, { x: a.x - 3000, z: a.z }] });
+      if (friend) f.convoy = true; f.pic = { base: 0, level: 0, x: 0, z: 0, err: 0, age: 0, fixAge: 0, cues: 0 }; G.addHelo(f, true); };
+    const g = createSim({ mission: 'duel', seed: 7 }), st = g.state, p = st.player, a = st.ships.find(q => q.kind === 'submarine'), E = st.enemy; MISSIONS.duel.setup = s0;
+    p.x = a.x + 30000; p.z = a.z; a.depth = a.wantD = 20; A.sonar = 0; A.ears = 0;
+    const shown = () => JSON.stringify([E.base, E.level, E.cues, E.x, E.z, E.err, st.stats.firstAlert, st.stats.maxLevel, st.stats.trackedT]), e0 = shown();
+    const r = { max: 0, held: 0, side: 0, dropped: 0, hit: false, alerts: 0, lock: false }, t = inject ? torp(st, { side: friend ? 2 : 1, phase: 'search', depth: a.depth, speed: V.light.speed, life: V.light.life, run: 0 }) : null;
+    if (t) { t.h = a.h; t.x = a.x - Math.cos(a.h) * 100; t.z = a.z + Math.sin(a.h) * 100; }
+    for (let i = 0; i < 30 * (inject ? 20 : 300) && !st.over && !r.hit; i++) { a.speed = 0; a.mode = 'listen'; a.modeT = 1e9; a.wantD = a.depth; g.step(STEP, { throttle: 0, depthCmd: 60 });
+      for (const e of g.events) { if (e.type === 'alert') r.alerts++; if (e.type === 'drop' || e.type === 'shipFire') r.dropped++; if (e.type === 'hit' && e.ship === a.id) r.hit = true; }
+      g.events.length = 0; r.max = Math.max(r.max, f.pic.base); if (f.pic.base >= 3 && Math.hypot(f.pic.x - a.x, f.pic.z - a.z) < 300) r.held += STEP;
+      for (const q of st.torps) if (q.side !== 0 && !q.owner) { r.side = q.side; if (q.lock < 0) r.lock = true; } }
+    A.sonar = son; A.ears = ears; r.same = shown() === e0; r.hp = a.hp + '/' + a.max; return r; };
+  const fr = twin(true), op = twin(false), frT = twin(true, true), opT = twin(false, true);
+  parts.push([fr.max >= 3 && fr.held >= 5 && fr.side === 2 && fr.dropped > 0 && fr.hit && frT.hit && fr.same && frT.same && !fr.alerts && !frT.alerts,
+    'twin worlds, a frigate and its helicopter beside the Archer: as a friend it detects the Archer (its own picture reaches level ' + fr.max + ' and holds it within 300 m of the Archer for ' + fr.held.toFixed(0) + ' s), drops ' + fr.dropped + ' light torpedo(es) of side ' + fr.side + ' and '
+    + (fr.hit ? 'hits it' : 'DOES NOT HIT IT') + '; a friend\'s light torpedo put 100 m from it ' + (frT.hit ? 'hits it' : 'DOES NOT HIT IT') + '; the boat\'s picture and the statistics stay as they were (' + (fr.same && frT.same ? 'unchanged' : 'CHANGED') + ', ' + (fr.alerts + frT.alerts) + ' alerts)']);
+  parts.push([op.max === 0 && !op.dropped && !op.hit && !opT.hit && !opT.lock && opT.hp === '2/2' && op.same && opT.same && !op.alerts && !opT.alerts,
+    'its twin, the same frigate on the other side, hunts only the boat: no picture of the Archer (level ' + op.max + '), nothing dropped (' + op.dropped + '), and a light torpedo of its side put 100 m from the Archer '
+    + (opT.lock || opT.hit ? 'TAKES IT' : 'passes it by') + ' (its hull points ' + opT.hp + '); the boat\'s picture stays as it was (' + (op.same && opT.same ? 'unchanged' : 'CHANGED') + ')']);
   check('sides', parts);
 }
 if (mLines.length) { console.log('Missile balance over 200 seeds (the fixed scene of section 5; every layer counted together):'); for (const l of mLines) console.log(l); }

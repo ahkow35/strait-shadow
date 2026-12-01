@@ -980,12 +980,14 @@ function hullNoise(s,depth){ let n=s<=5?0.05+0.17*(s/5)*(s/5):0.22+0.78*Math.pow
 // the depth a Deep torpedo searches at, from what the contact's layer note says: below the layer (or no note yet), or above it
 const bandDepth=(layer,above)=>above?Math.max(V.band.above,layer/2):layer+V.band.below;
 // Whose side a thing is on. It is worked out from what the thing already carries and is never stored: 'player' is the boat's own, 'opfor' the other side's,
-// 'neutral' the passing traffic. A torpedo or a noisemaker says whose it is with its number (0: the boat's; any other: the other side's). A ship is neutral by its
-// flag; every other ship is the other side's (the frigates, the high-value ship they guard, and the hulk that is there to be fired on). A helicopter and a sonobuoy
-// carry neither a number nor a flag and are the frigates' own.
-function sideOf(o){ return typeof o.side==='number'?(o.side===0?'player':'opfor'):o.neutral?'neutral':'opfor'; }
-// the ships that hunt the boat: the other side's warships. Today that is every frigate. The high-value ship and the hulk are on that side too but hunt nothing,
-// and a frigate on any other side would not be hostile.
+// 'neutral' the passing traffic, 'friend' the boat's own escorts (no mission has any yet). A torpedo or a noisemaker says whose it is with its number (0: the boat's;
+// 2: a friend's; any other: the other side's). A ship is neutral by its flag and a friend by its convoy mark, which no ship carries yet; every other ship is the other
+// side's (the frigates, the high-value ship they guard, and the hulk that is there to be fired on). A helicopter and a sonobuoy are on the side of the ship that owns
+// them (see unitSide); one of the other side's carries no mark of its own.
+function sideOf(o){ return typeof o.side==='number'?(o.side===0?'player':o.side===2?'friend':'opfor'):o.neutral?'neutral':o.convoy?'friend':'opfor'; }
+// the ships that hunt submarines: the warships of the other side and of a friend. The high-value ship and the hulk hunt nothing.
+const hunts=s=>s.kind==='frigate'&&(sideOf(s)==='opfor'||sideOf(s)==='friend');
+// the ships hostile to the boat, whose picture of it is the shown one (st.enemy): the other side's warships only. Today that is every frigate.
 const hostile=s=>s.kind==='frigate'&&sideOf(s)==='opfor';
 // where an escort belongs: so far ahead of the ship it guards and so far off its starboard side
 const station=(c,e)=>({x:c.x+Math.cos(c.h)*e.ahead+Math.sin(c.h)*e.side,z:c.z-Math.sin(c.h)*e.ahead+Math.cos(c.h)*e.side});
@@ -1671,9 +1673,25 @@ function createSim(opts){
   function ownerOf(t){ return t.side===0?st.player:t.owner?shipById(t.owner):null; }
   // what the holder of the wire is telling a torpedo this step, from -1 to 1 (0: nothing). The boat's hand steers the one torpedo picked for its orders.
   function wireOrder(t){ const o=ownerOf(t); return t.wire&&o===st.player&&o.wireId===t.id?inp.wire:0; }
-  // The submarine a torpedo hunts: the one of the other side (and, for a light torpedo, that side's noisemakers: see loudest). A torpedo of the frigates' side
-  // hunts the boat; the boat's own torpedoes hunt the Archer while one is afloat and not out of action, and otherwise none.
-  function quarryOf(t){ if(sideOf(t)!=='player') return st.player; for(const s of st.ships) if(s.kind==='submarine'&&!s.out) return s; return null; }
+  // The submarines a side hunts: every one not on its side and not out of action, the boat first. The other side hunts only the boat (the Archer is on its side),
+  // the boat's own torpedoes only the Archer, and a friend would hunt both.
+  function subsFor(side){ const l=side==='player'?[]:[st.player]; for(const s of st.ships) if(s.kind==='submarine'&&!s.out&&sideOf(s)!==side) l.push(s); return l; }
+  // The submarine a heavy torpedo hunts: the first of those (a light torpedo hunts them all, and their side's noisemakers: see loudest). A torpedo of the frigates'
+  // side hunts the boat; the boat's own torpedoes hunt the Archer while one is afloat and not out of action, and otherwise none.
+  function quarryOf(t){ return subsFor(sideOf(t))[0]||null; }
+  // One submarine as the sensors hunting it take it in. The boat is its own record. The Archer is shown in the same shape, every value worked out now and none
+  // stored: which side of the layer it is on, the shrimp noise around it, and no mast, since it never raises one (so nothing exposes it either).
+  function subView(s){ return s===st.player?s:{x:s.x,z:s.z,depth:s.depth,below:s.depth>st.layer,noise:s.noise,mast:false,expo:0,mask:shrimpAt(st.bed,s.x,s.z),side:sideOf(s)}; }
+  const subSide=q=>q===st.player?'player':q.side;
+  // every submarine a side hunts, in that shape, the boat first; again is false for the first only, so that what is not about the submarine is done once
+  function eachSub(side,f){ const l=subsFor(side); for(let i=0;i<l.length;i++) f(subView(l[i]),i>0); }
+  // what a helicopter or a friend's sonobuoy belongs to: the ship that owns it (a sonobuoy of the other side names none). unitSide: the side a hunter is on.
+  const ownShip=u=>u.ship?shipById(u.ship):null, unitSide=u=>sideOf(ownShip(u)||u);
+  // the number a weapon or a noisemaker of that hunter's side carries (see sideOf)
+  const sideNo=u=>unitSide(u)==='friend'?2:1;
+  // The picture a hunter acts on: a ship that carries one of its own (the Archer) hunts on it, unannounced; every other hunter of the other side shares the shown
+  // one, st.enemy. A helicopter or a sonobuoy goes by its ship. A friend is to carry a picture of its own: none of them writes the shown one.
+  const picOf=u=>(ownShip(u)||u).pic||st.enemy;
   // whether the boat's sonar hears this torpedo now, by the listening rule (see listen): what is not heard is not reported
   const audible=t=>Math.hypot(t.x-st.player.x,t.z-st.player.z)<V.sonar.torp;
   // what a heavy torpedo's target holds while it follows the submarine it hunts, which has no ship id
@@ -1690,6 +1708,7 @@ function createSim(opts){
   // A picture is what one group of sensors knows of where the boat is. The frigates, their helicopters and their sonobuoys are one group and share one picture,
   // st.enemy: the one the captain is shown (the threat word, the alert messages, the debrief). Each rule below is told which picture to write (tr) and whether it
   // is the shown one. Only the shown picture touches the shared statistics or reports anything, so a group with a picture of its own would hunt unannounced.
+  // Each sensor is also told the submarine it listens for (q, in the shape subView gives it): the boat unless given.
   // kinds: 'cue' is a bearing only, 'area' a rough position, 'fix' a firm position. (sx,sz) is the sensor that heard it; (tx,tz) is what it heard, the boat unless given.
   function detect(tr,shown,kind,sx,sz,tx,tz){
     const p=st.player; let err, lvl, nx, nz;
@@ -1710,11 +1729,12 @@ function createSim(opts){
   }
   // a fixed roll between 0 and 1 for a pair of things: the same answer every time it is asked
   function luck(a,b){ let h=(Math.imul(a,73856093)^Math.imul(b,19349663)^seed)>>>0; h=Math.imul(h^(h>>>15),0x85ebca6b)>>>0; h=Math.imul(h^(h>>>13),0xc2b2ae35)>>>0; return ((h^(h>>>16))>>>0)/4294967296; }
-  function decoyNear(x,z,r){ for(const dc of st.decoys) if(sideOf(dc)==='player'&&Math.hypot(dc.x-x,dc.z-z)<r) return dc; return null; }
-  // an active sonar echo: with a noisemaker fizzing close to the boat, half the time the echo they plot is the noisemaker
-  function activeFix(tr,shown,sx,sz){
-    const p=st.player, dc=decoyNear(p.x,p.z,450);
-    if(dc&&rng()<0.5) detect(tr,shown,'fix',sx,sz,dc.x,dc.z); else detect(tr,shown,'fix',sx,sz);
+  // a noisemaker of that side (the boat's unless given) within r of a point
+  function decoyNear(x,z,r,side){ side=side||'player'; for(const dc of st.decoys) if(sideOf(dc)===side&&Math.hypot(dc.x-x,dc.z-z)<r) return dc; return null; }
+  // an active sonar echo: with a noisemaker of its own fizzing close to the submarine, half the time the echo they plot is the noisemaker
+  function activeFix(tr,shown,sx,sz,q){
+    const p=q||st.player, dc=decoyNear(p.x,p.z,450,subSide(p));
+    if(dc&&rng()<0.5) detect(tr,shown,'fix',sx,sz,dc.x,dc.z); else detect(tr,shown,'fix',sx,sz,p.x,p.z);
   }
   // a noisemaker is the loudest thing around: unless they hold a firm, fresh position, it pulls their attention to itself
   function lure(tr,shown,dc){
@@ -1742,51 +1762,59 @@ function createSim(opts){
     // time tracked counts only while the position they hold is really the boat's, not a noisemaker's
     if(tr.level>=3&&Math.hypot(tr.x-st.player.x,tr.z-st.player.z)<V.gate.near) st.stats.trackedT+=dt;
   }
-  // What one ship's own sensors can pick up of the boat in that second: its hull sonar, its radar and lookouts, a torpedo coming in, a noisemaker.
-  // d: how far off the boat is. deep: what depth and shrimp noise take off any sonar that only listens (see sense). What it picks up goes into the picture tr;
-  // with a picture that is not the shown one, nothing is reported.
+  // What one ship's own sensors can pick up of a submarine (q: the boat unless given) in that second: its hull sonar, its radar and lookouts, a torpedo coming in,
+  // a noisemaker of that submarine's side. d: how far off the submarine is. deep: what depth and shrimp noise take off any sonar that only listens (see sense).
+  // What it picks up goes into the picture tr; with a picture that is not the shown one, nothing is reported. again: the same second's look for another submarine,
+  // which leaves out the torpedo coming in (one look a second at those).
   // The Archer listens the same way with a smaller hull sonar (V.archer.sonar of the reach), and the layer cuts across it only when the two boats are on opposite sides of it.
   // It has no radar: it sees a boat on the surface or a raised mast only while it is at periscope depth itself, by the frigate's rule.
-  function shipSense(s,tr,shown,d,deep){
-    const p=st.player, S=V.sonar, sub=s.kind==='submarine', eyes=!sub||s.depth<=V.mastDepth;
+  function shipSense(s,tr,shown,d,deep,q,again){
+    const p=q||st.player, S=V.sonar, sub=s.kind==='submarine', eyes=!sub||s.depth<=V.mastDepth;
     // hull sonar listening: deaf astern, deafened by the ship's own speed, and much worse at hearing a boat below the layer
     const astern=Math.abs(wrap(brg(s.x,s.z,p.x,p.z)-s.h))>PI-0.6, hear=clamp(1.15-0.065*s.speed,0.3,1);
     const R=S.hull*(sub?V.archer.sonar:1)*Math.sqrt(Math.min(p.noise,2))*hear*(astern?0.35:1)*deep*((sub?p.below!==s.depth>st.layer:p.below)?V.layer.hull:1)*D.det;
-    if(d<R){ const x=d/R; if(rng()<0.5*Math.pow(1-x,1.2)){ detect(tr,shown,x<0.15?'fix':x<0.4?'area':'cue',s.x,s.z); if(sub) s.pBelow=p.below; } }
+    if(d<R){ const x=d/R; if(rng()<0.5*Math.pow(1-x,1.2)){ detect(tr,shown,x<0.15?'fix':x<0.4?'area':'cue',s.x,s.z,p.x,p.z); if(sub) s.pBelow=p.below; } }
     // radar and lookouts see a boat on the surface, and now and then a mast
-    if(eyes&&p.depth<V.surfaced&&d<7000&&rng()<0.2*D.det) detect(tr,shown,'fix',s.x,s.z);
-    else if(eyes&&p.mast&&d<V.mast.ship&&rng()<(0.006+0.07*p.expo)*D.det){ detect(tr,shown,p.expo>0.6?'fix':'area',s.x,s.z); if(shown) emit('mastSeen',{by:'ship'}); }
+    if(eyes&&p.depth<V.surfaced&&d<7000&&rng()<0.2*D.det) detect(tr,shown,'fix',s.x,s.z,p.x,p.z);
+    else if(eyes&&p.mast&&d<V.mast.ship&&rng()<(0.006+0.07*p.expo)*D.det){ detect(tr,shown,p.expo>0.6?'fix':'area',s.x,s.z,p.x,p.z); if(shown) emit('mastSeen',{by:'ship'}); }
     // a torpedo coming in is loud, and the line it comes down points back toward whoever fired it
-    if(!s.threat) for(const t of st.torps){
+    if(!s.threat&&!again) for(const t of st.torps){
       if(sideOf(t)!==sideOf(s)&&Math.hypot(t.x-s.x,t.z-s.z)<V.torp.heard*(sub?V.archer.ears:1)*(t.deep&&t.depth>=V.attack.deep.quiet?V.attack.deep.hear:1)&&rng()<0.4){ s.threat=t.id; detect(tr,shown,'cue',s.x,s.z,2*t.x-s.x,2*t.z-s.z); if(shown) emit('shipEvade',{ship:s.id}); break; }
     }
     // so is a noisemaker
-    for(const dc of st.decoys){ if(sideOf(dc)!==sideOf(s)&&Math.hypot(dc.x-s.x,dc.z-s.z)<S.hull*0.6*hear*D.det&&rng()<0.25) lure(tr,shown,dc); }
+    for(const dc of st.decoys){ if(sideOf(dc)===subSide(p)&&Math.hypot(dc.x-s.x,dc.z-s.z)<S.hull*0.6*hear*D.det&&rng()<0.25) lure(tr,shown,dc); }
   }
-  // once a second: every enemy sensor gets a chance to pick up the boat
+  // once a second: every enemy sensor gets a chance to pick up each submarine it hunts, onto the picture its group acts on
   function sense(){
-    // shrimp noise around the boat hides it from everything that only listens (a ping still finds it)
-    const p=st.player, tr=st.enemy, deep=(1-0.35*clamp((p.depth-20)/130,0,1))*(1-V.shrimp.cut*p.mask);
+    // shrimp noise around a submarine hides it from everything that only listens (a ping still finds it)
+    const p=st.player, deepOf=q=>(1-0.35*clamp((q.depth-20)/130,0,1))*(1-V.shrimp.cut*q.mask);
+    const hear=(s,tr)=>eachSub(sideOf(s),(q,again)=>shipSense(s,tr,tr===st.enemy,Math.hypot(q.x-s.x,q.z-s.z)||1,deepOf(q),q,again));
     for(const s of st.ships){
       const d=Math.hypot(p.x-s.x,p.z-s.z)||1;
       // the Archer hunts with a picture of its own that nobody else shares and the captain is never shown; a submerged boat is never sighted through the mast
-      if(s.kind==='submarine'){ if(!s.out) shipSense(s,s.pic,false,d,deep); continue; }
+      if(s.kind==='submarine'){ if(!s.out) hear(s,picOf(s)); continue; }
       // the raised mast shows the boat every ship in sight, whatever state it is in
       if(p.mast&&p.mastT>=1.5&&d<V.mast.see){ s.seenT=st.t+2.5; if(!s.sighted){ s.sighted=true; emit('sighted',{ship:s.id,kind:s.kind,x:s.x,z:s.z}); } }
-      if(s.out||!hostile(s)) continue;
-      shipSense(s,tr,true,d,deep);
+      if(s.out||!hunts(s)) continue;
+      hear(s,picOf(s));
     }
     for(const h of st.helos){
       if(h.phase==='deck'||h.phase==='spinup'||h.phase==='spindown') continue;
-      const d=Math.hypot(p.x-h.x,p.z-h.z);
-      if(p.depth<V.surfaced&&d<3500&&rng()<0.3*D.det) detect(tr,true,'fix',h.x,h.z);
-      else if(p.mast&&d<V.mast.helo&&rng()<(0.008+0.1*p.expo)*D.det){ detect(tr,true,'fix',h.x,h.z); emit('mastSeen',{by:'helo'}); }
+      const tr=picOf(h), shown=tr===st.enemy;
+      eachSub(unitSide(h),q=>{
+        const d=Math.hypot(q.x-h.x,q.z-h.z);
+        if(q.depth<V.surfaced&&d<3500&&rng()<0.3*D.det) detect(tr,shown,'fix',h.x,h.z,q.x,q.z);
+        else if(q.mast&&d<V.mast.helo&&rng()<(0.008+0.1*q.expo)*D.det){ detect(tr,shown,'fix',h.x,h.z,q.x,q.z); if(shown) emit('mastSeen',{by:'helo'}); }
+      });
     }
     // sonobuoys listen near the surface: short range, worse across the layer, but a boat passing very close is heard however quiet it is
     for(const b of st.buoys){
-      const d=Math.hypot(p.x-b.x,p.z-b.z)||1, R=V.buoy.range*Math.sqrt(Math.min(p.noise,2))*deep*(p.below?V.layer.buoy:1)*D.det;
-      if(d<R&&rng()<0.4*Math.pow(1-d/R,1.2)) detect(tr,true,d<0.35*R?'area':'cue',b.x,b.z);
-      else if(d<V.buoy.close&&rng()<0.08*(p.below?0.5:1)*D.det) detect(tr,true,'cue',b.x,b.z);
+      const tr=picOf(b), shown=tr===st.enemy;
+      eachSub(unitSide(b),q=>{
+        const d=Math.hypot(q.x-b.x,q.z-b.z)||1, R=V.buoy.range*Math.sqrt(Math.min(q.noise,2))*deepOf(q)*(q.below?V.layer.buoy:1)*D.det;
+        if(d<R&&rng()<0.4*Math.pow(1-d/R,1.2)) detect(tr,shown,d<0.35*R?'area':'cue',b.x,b.z,q.x,q.z);
+        else if(d<V.buoy.close&&rng()<0.08*(q.below?0.5:1)*D.det) detect(tr,shown,'cue',b.x,b.z,q.x,q.z);
+      });
     }
   }
 
@@ -2779,28 +2807,29 @@ function createSim(opts){
     if(t.life<=0){ const e={id:t.id,side:t.side,x:t.x,z:t.z,depth:t.depth}; if(!mine&&!audible(t)) e.quiet=1; emit('torpEnd',e); return false; }
     return true;
   }
-  // what a light torpedo can hear: the submarine it hunts (quarryOf: the boat) and any noisemaker of that side. It goes for the loudest, gives the one it already
-  // follows the benefit of the doubt, and keeps circling one it is right on top of. ref 0 is the submarine; a noisemaker's ref is its id.
-  function loudest(t){
-    const q=quarryOf(t), hold=t.phase==='home'; let best=null, bs=0;
-    const test=(ref,x,z,depth,noise)=>{
+  // what a light torpedo can hear: the submarines it hunts (qs: every one not on its side, the boat first; see subsFor) and any noisemaker not on its side. It goes for
+  // the loudest, gives the one it already follows the benefit of the doubt, and keeps circling a noisemaker it is right on top of. ref 0 is the boat, the Archer's
+  // ref is its id below zero, and a noisemaker's is its id; sub is the submarine itself.
+  function loudest(t,qs){
+    qs=qs||subsFor(sideOf(t)); const hold=t.phase==='home'; let best=null, bs=0;
+    const test=(ref,x,z,depth,noise,sub)=>{
       const dx=x-t.x, dz=z-t.z, d3=Math.hypot(dx,dz,depth-t.depth)||1, R=(110+520*Math.min(noise,1.3))*D.det, off=Math.abs(wrap(Math.atan2(-dz,dx)-t.h)), mine=hold&&t.lock===ref;
-      if(d3<R*(mine?1.35:1)&&(off<(mine?1.9:1.3)||(mine&&ref!==0&&d3<60)||(ref===0&&d3<st.keen))){ const sg=R/d3*(mine?1.25:1); if(sg>bs){ bs=sg; best={ref:ref,x:x,z:z,depth:depth}; } }
+      if(d3<R*(mine?1.35:1)&&(off<(mine?1.9:1.3)||(mine&&ref>0&&d3<60)||(ref<=0&&d3<st.keen))){ const sg=R/d3*(mine?1.25:1); if(sg>bs){ bs=sg; best={ref:ref,x:x,z:z,depth:depth,sub:sub}; } }
     };
-    test(0,q.x,q.z,q.depth,q.noise);      // from Hunted on, a torpedo also finds a boat that is very close whichever way it points (st.keen)
+    for(const q of qs) test(q===st.player?0:-q.id,q.x,q.z,q.depth,q.noise,q);      // from Hunted on, a torpedo also finds a submarine that is very close whichever way it points (st.keen)
     for(const dc of st.decoys) if(sideOf(dc)!==sideOf(t)&&luck(t.id,dc.id)<V.decoyWorks) test(dc.id,dc.x,dc.z,dc.depth,V.decoyNoise);      // now and then a torpedo is not taken in
     return best;
   }
   // the helicopter's light torpedo: parachute, splash, a widening spiral search, then it homes on what it can hear
   function stepLightTorp(t,dt){
-    const L=V.light, q=quarryOf(t);
+    const L=V.light, qs=subsFor(sideOf(t));
     if(t.phase==='chute'){
       t.st+=dt; t.vy-=9.8*dt; if(t.st>0.5) t.vy+=(-7-t.vy)*(1-Math.exp(-dt*3)); t.alt+=t.vy*dt;
       if(t.alt<=0){ t.alt=0; t.depth=1; t.phase='search'; t.st=0; t.speed=5; emit('splash',{id:t.id,x:t.x,z:t.z}); }
       return true;
     }
     t.life-=dt; t.st+=dt; t.speed=Math.min(L.speed,t.speed+5*dt);
-    const tg=loudest(t);
+    const tg=loudest(t,qs);
     let wantD=t.depth;
     if(t.phase==='search'||t.phase==='transit'){
       if(t.phase==='search') t.h=wrap(t.h+t.spin*t.speed/(45+4.5*t.st)*dt);
@@ -2810,19 +2839,22 @@ function createSim(opts){
         if(Math.hypot(t.tx-t.x,t.tz-t.z)<90){ t.phase='search'; t.st=0; }
       }
       t.run=Math.max(t.run,22)+L.sink*dt; wantD=t.run;
-      if(tg){ t.phase='home'; t.lock=tg.ref; emit('homing',{id:t.id,side:t.side,decoy:tg.ref!==0}); }
+      if(tg){ t.phase='home'; t.lock=tg.ref; emit('homing',{id:t.id,side:t.side,decoy:tg.ref>0}); }
     }else if(!tg){
-      emit('lostLock',{id:t.id,decoy:t.lock!==0}); t.phase='search'; t.st=6; t.run=t.depth; t.lock=0;
+      emit('lostLock',{id:t.id,decoy:t.lock>0}); t.phase='search'; t.st=6; t.run=t.depth; t.lock=0;
     }else{
-      if(tg.ref!==t.lock){ t.lock=tg.ref; emit('homing',{id:t.id,side:t.side,decoy:tg.ref!==0}); }
-      const dx=tg.x-t.x, dz=tg.z-t.z, tt=Math.hypot(dx,dz)/(t.speed+1), lead=tg.ref===0?q.speed*tt:0;
+      if(tg.ref!==t.lock){ t.lock=tg.ref; emit('homing',{id:t.id,side:t.side,decoy:tg.ref>0}); }
+      // it leads a submarine by its course and speed; a noisemaker does not move
+      const q=tg.sub||qs[0], dx=tg.x-t.x, dz=tg.z-t.z, tt=Math.hypot(dx,dz)/(t.speed+1), lead=tg.sub?q.speed*tt:0;
       t.h=turnTo(t.h,Math.atan2(-(dz-Math.sin(q.h)*lead),dx+Math.cos(q.h)*lead),L.turn*dt); wantD=tg.depth;
     }
     t.depth=clamp(t.depth+clamp(wantD-t.depth,-L.climb*dt,L.climb*dt),1,Math.max(2,bedDepth(st.bed,t.x,t.z)-2));
     t.x+=Math.cos(t.h)*t.speed*dt; t.z-=Math.sin(t.h)*t.speed*dt;
-    const rx=t.x-q.x, rz=t.z-q.z, c=Math.cos(q.h), sn=Math.sin(q.h);
-    if(Math.abs(rx*c-rz*sn)<36&&Math.hypot(rx*sn+rz*c,t.depth-q.depth)<5){
-      boatHit(t,rx*c-rz*sn); return false;
+    // it strikes a submarine it hunts only inside that submarine's hull: the boat's, 72 m long and 10 m round; the Archer's, its own box (see stepHeavyTorp)
+    for(const q of qs){
+      const rx=t.x-q.x, rz=t.z-q.z, c=Math.cos(q.h), sn=Math.sin(q.h);
+      if(q===st.player){ if(Math.abs(rx*c-rz*sn)<36&&Math.hypot(rx*sn+rz*c,t.depth-q.depth)<5){ boatHit(t,rx*c-rz*sn); return false; } }
+      else if(Math.abs(rx*c-rz*sn)<q.hl&&Math.abs(rx*sn+rz*c)<q.hb&&Math.abs(t.depth-q.depth)<q.hh){ hitShip(q,t,false); return false; }
     }
     if(t.life<=0){ emit('torpEnd',{id:t.id,side:t.side,x:t.x,z:t.z,depth:t.depth}); return false; }
     return true;
@@ -2857,7 +2889,7 @@ function createSim(opts){
       // and, once per torpedo, a snap shot back at where its picture puts the boat, if it has one at all
       if(s.snap!==th.id&&tr.base>=A.snap&&s.tubeCd<=0&&s.torps>0){ s.snap=th.id; subFire(s,tr,Math.hypot(tr.x-s.x,tr.z-s.z)); }
       if(s.cm>0&&s.cmCd<=0&&near){
-        const dc={id:st.nextId++,side:1,sub:1,x:s.x-Math.cos(s.h)*25,z:s.z+Math.sin(s.h)*25,depth:s.depth,life:V.decoyLife};
+        const dc={id:st.nextId++,side:sideNo(s),sub:1,x:s.x-Math.cos(s.h)*25,z:s.z+Math.sin(s.h)*25,depth:s.depth,life:V.decoyLife};
         st.decoys.push(dc); s.cm--; s.cmCd=12;
       }
     }else{
@@ -2895,14 +2927,15 @@ function createSim(opts){
   // The Archer's shot: the boat's own kind of torpedo, set Deep at the depth its hearing puts the boat, aimed at its picture and enabled short of it, on a wire
   function subFire(s,tr,d){
     const K=V.attack, b=brg(s.x,s.z,tr.x,tr.z);
-    addTorp({side:1,owner:s.id,x:s.x+Math.cos(s.h)*32,z:s.z-Math.sin(s.h)*32,depth:s.depth,h:s.h,speed:K.impulse.speed,life:V.torp.life,wire:true,
+    addTorp({side:sideNo(s),owner:s.id,x:s.x+Math.cos(s.h)*32,z:s.z-Math.sin(s.h)*32,depth:s.depth,h:s.h,speed:K.impulse.speed,life:V.torp.life,wire:true,
       enable:Math.max(K.short,d-K.lead),aimed:true,gyro:b,pat:1,band:1,sd:bandDepth(st.layer,!s.pBelow)});
     s.torps--; s.tubeCd=V.archer.gap; s.spike=Math.max(s.spike,0.8);
   }
 
   /* ---------- frigate ---------- */
-  function stepShip(s,dt){
-    const S=V.ship, tr=st.enemy, p=st.player;
+  // tr: the picture it acts on (the shown one unless given; see picOf)
+  function stepShip(s,dt,tr){
+    const S=V.ship, p=st.player; tr=tr||st.enemy;
     if(s.kind==='submarine'){ stepSub(s,dt); return; }
     if(s.kind==='hulk'){ if(s.out) s.outT+=dt; return; }
     if(s.out){ s.outT+=dt; s.speed*=Math.exp(-dt*0.3); s.mode='out'; }
@@ -2953,25 +2986,26 @@ function createSim(opts){
       if(s.cmCd>0) s.cmCd-=dt;
       let close=false; for(const t of st.torps) if(sideOf(t)!==sideOf(s)&&Math.hypot(t.x-s.x,t.z-s.z)<S.decoyAt) close=true;
       if(th&&close&&s.cm>0&&s.cmCd<=0){
-        const a=s.h+(rng()<0.5?2.2:-2.2), dc={id:st.nextId++,side:1,x:s.x+Math.cos(a)*S.decoyOut,z:s.z-Math.sin(a)*S.decoyOut,depth:5,life:S.decoyLife};
+        const a=s.h+(rng()<0.5?2.2:-2.2), dc={id:st.nextId++,side:sideNo(s),x:s.x+Math.cos(a)*S.decoyOut,z:s.z-Math.sin(a)*S.decoyOut,depth:5,life:S.decoyLife};
         st.decoys.push(dc); s.cm--; s.cmCd=15; emit('shipDecoy',{ship:s.id,id:dc.id,x:dc.x,z:dc.z});
       }
       // deck launchers: a lightweight torpedo goes over the side when the boat is tracked close by
       if(s.tubeCd>0) s.tubeCd-=dt;
       if(tr.base>=3&&tr.fixAge<8&&s.tubeCd<=0&&!lightFull()&&Math.hypot(tr.x-s.x,tr.z-s.z)<S.torpRange){
         const b=brg(s.x,s.z,tr.x,tr.z);
-        const t=addTorp({side:1,phase:'transit',x:s.x+Math.cos(b)*20,z:s.z-Math.sin(b)*20,depth:1,h:b,speed:5,life:S.torpLife*D.life,spin:rng()<0.5?1:-1,tx:tr.x,tz:tr.z});
+        const t=addTorp({side:sideNo(s),phase:'transit',x:s.x+Math.cos(b)*20,z:s.z-Math.sin(b)*20,depth:1,h:b,speed:5,life:S.torpLife*D.life,spin:rng()<0.5?1:-1,tx:tr.x,tz:tr.z});
         s.tubeCd=S.torpGap; st.stats.drops++; emit('shipFire',{ship:s.id,id:t.id,x:t.x,z:t.z});
       }
       // active sonar, once it is searching an area or tracking; a ship on guard pings all the time on a short-range setting.
-      // Below the layer the pings reach only half as far.
+      // Below the layer the pings reach only half as far. One ping can find each submarine it hunts; the boat hears it as it hears any other.
       if(tr.base>=2||s.guard){
         s.pingT-=dt;
         if(s.pingT<=0){
           s.pingT=tr.base>=3?6:tr.base===2?9:12;
-          const d=Math.hypot(p.x-s.x,p.z-s.z), Ra=(tr.base>=2?V.sonar.active:V.sonar.guard)*(p.below?V.layer.active:1)*D.det;
+          const d=Math.hypot(p.x-s.x,p.z-s.z);
           emit('ping',{src:'ship',id:s.id,x:s.x,z:s.z,d:d}); heardPing('ship',s.x,s.z,d);
-          if(d<Ra&&rng()<0.85*(1-d*d/(Ra*Ra))*(1-0.5*clamp((p.depth-30)/120,0,1))) activeFix(tr,true,s.x,s.z);
+          eachSub(sideOf(s),q=>{ const dq=Math.hypot(q.x-s.x,q.z-s.z), Ra=(tr.base>=2?V.sonar.active:V.sonar.guard)*(q.below?V.layer.active:1)*D.det;
+            if(dq<Ra&&rng()<0.85*(1-dq*dq/(Ra*Ra))*(1-0.5*clamp((q.depth-30)/120,0,1))) activeFix(tr,tr===st.enemy,s.x,s.z,q); });
         }
       }
     }
@@ -3031,20 +3065,21 @@ function createSim(opts){
       const to=(z<0?-hw:hw)-z; h.tx+=to*n; h.tz+=to*c;
     }
   }
-  function canAttack(h){
-    const tr=st.enemy; if(!(tr.base>=3&&tr.fixAge<14&&h.torps>0&&h.dropCd<=0)||lightFull()) return false;
+  // tr, in these four: the picture the helicopter acts on (the shown one unless given; see picOf)
+  function canAttack(h,tr){
+    tr=tr||st.enemy; if(!(tr.base>=3&&tr.fixAge<14&&h.torps>0&&h.dropCd<=0)||lightFull()) return false;
     for(const o of st.helos) if(o!==h&&o.task==='attack'&&o.phase==='transit') return false;      // two helicopters do not make the same attack run
     return true;
   }
-  function mustGoHome(h){
+  function mustGoHome(h,tr){
     const s=shipById(h.ship), back=s?Math.hypot(s.x-h.x,s.z-h.z)/V.helo.speed+25:0;
-    return (st.enemy.base===0&&!h.screen)||h.torps<=0||h.fuel<back;
+    return ((tr||st.enemy).base===0&&!h.screen)||h.torps<=0||h.fuel<back;
   }
-  function nextTask(h){
-    const tr=st.enemy, s=shipById(h.ship); h.pt=0;
-    if(mustGoHome(h)){ h.phase='return'; h.task='return'; return; }
+  function nextTask(h,tr){
+    const s=shipById(h.ship); tr=tr||st.enemy; h.pt=0;
+    if(mustGoHome(h,tr)){ h.phase='return'; h.task='return'; return; }
     h.phase='transit';
-    if(canAttack(h)){ h.task='attack'; h.tx=tr.x; h.tz=tr.z; return; }
+    if(canAttack(h,tr)){ h.task='attack'; h.tx=tr.x; h.tz=tr.z; return; }
     h.task='dip';
     if(tr.base===0&&s){
       // nobody suspects anything: a routine dip somewhere in a wide ring around the ship
@@ -3054,21 +3089,24 @@ function createSim(opts){
       const a=rr(0,TAU), r=Math.min(tr.err,650)*Math.sqrt(rng())*0.8; h.tx=tr.x+Math.cos(a)*r; h.tz=tr.z+Math.sin(a)*r;
     }
   }
-  // the dipping sonar hangs below the layer, so the layer hides nothing from it
-  function dipPing(h,tr,shown){
-    const p=st.player, S=V.sonar, d=Math.hypot(p.x-h.x,p.z-h.z);
-    emit('ping',{src:'dip',id:h.id,x:h.x,z:h.z,d:d}); heardPing('dip',h.x,h.z,d);
+  // the dipping sonar hangs below the layer, so the layer hides nothing from it. q: the submarine it listens for (the boat unless given);
+  // again: the same ping heard for another submarine, so the ping itself (which the boat hears as it hears any other) is reported once
+  function dipPing(h,tr,shown,q,again){
+    const p=q||st.player, S=V.sonar, d=Math.hypot(p.x-h.x,p.z-h.z), db=Math.hypot(st.player.x-h.x,st.player.z-h.z);
+    if(!again){ emit('ping',{src:'dip',id:h.id,x:h.x,z:h.z,d:db}); heardPing('dip',h.x,h.z,db); }
     const Ra=S.dip*D.det, Rp=S.dipPassive*Math.sqrt(Math.min(p.noise,2))*(1-0.35*clamp((p.depth-20)/130,0,1))*(1-V.shrimp.cut*p.mask)*D.det;
-    if(d<Ra&&rng()<0.9*(1-d*d/(Ra*Ra))*(1-0.5*clamp((p.depth-30)/120,0,1))){ h.fix=true; activeFix(tr,shown,h.x,h.z); }
-    else if(d<Rp&&rng()<0.6*(1-d/Rp)){ if(d<Rp*0.4){ h.fix=true; detect(tr,shown,'fix',h.x,h.z); } else detect(tr,shown,'area',h.x,h.z); }
+    if(d<Ra&&rng()<0.9*(1-d*d/(Ra*Ra))*(1-0.5*clamp((p.depth-30)/120,0,1))){ h.fix=true; activeFix(tr,shown,h.x,h.z,p); }
+    else if(d<Rp&&rng()<0.6*(1-d/Rp)){ if(d<Rp*0.4){ h.fix=true; detect(tr,shown,'fix',h.x,h.z,p.x,p.z); } else detect(tr,shown,'area',h.x,h.z,p.x,p.z); }
   }
+  // a friend's sonobuoy names the ship that owns it, and so hunts for that ship's side (see unitSide); one of the other side's carries no mark
   function dropBuoy(h){
     const p=st.player, b={id:st.nextId++,x:h.x,z:h.z,life:V.buoy.life,known:Math.hypot(p.x-h.x,p.z-h.z)<2500};
+    if(unitSide(h)==='friend') b.ship=h.ship;
     if(st.buoys.length>=V.buoy.max) st.buoys.shift();
     st.buoys.push(b); emit('buoy',{id:b.id,x:b.x,z:b.z,known:b.known});
   }
-  function stepHelo(h,dt){
-    const H=V.helo, tr=st.enemy, s=shipById(h.ship), reach=H.alt+st.layer+H.below; h.pt+=dt;
+  function stepHelo(h,dt,tr){
+    tr=tr||st.enemy; const H=V.helo, s=shipById(h.ship), reach=H.alt+st.layer+H.below; h.pt+=dt;
     if(h.dropCd>0) h.dropCd-=dt;
     switch(h.phase){
       case 'deck':
@@ -3077,18 +3115,18 @@ function createSim(opts){
         else if((tr.base>=1||h.screen)&&s&&!s.out){ h.phase='spinup'; h.pt=0; emit('heloLaunch',{id:h.id}); }
         break;
       case 'spinup': if(s) onDeck(h,s); h.spin=Math.min(1,h.pt/3); if(h.pt>=3.2){ h.phase='lift'; h.pt=0; } break;
-      case 'lift': if(s) onDeck(h,s); h.spin=1; h.alt=H.deckY+10*ease(h.pt/3); if(h.pt>=3) nextTask(h); break;
+      case 'lift': if(s) onDeck(h,s); h.spin=1; h.alt=H.deckY+10*ease(h.pt/3); if(h.pt>=3) nextTask(h,tr); break;
       case 'transit': {
         if(h.task==='attack'){
-          if(tr.base<3){ nextTask(h); break; }
+          if(tr.base<3){ nextTask(h,tr); break; }
           h.tx=tr.x; h.tz=tr.z;
-        }else if(mustGoHome(h)||canAttack(h)){ nextTask(h); break; }
+        }else if(mustGoHome(h,tr)||canAttack(h,tr)){ nextTask(h,tr); break; }
         else offShips(h);
         const L=fly(h,h.tx,h.tz,H.alt,dt);
         if(h.task==='attack'){
           if(L<25){
-            const t=addTorp({side:1,phase:'chute',x:h.x,z:h.z,alt:h.alt-1.5,h:h.h,life:V.light.life*D.life,spin:rng()<0.5?1:-1});
-            h.torps--; h.dropCd=18; st.stats.drops++; emit('drop',{id:t.id,x:t.x,z:t.z,alt:t.alt}); nextTask(h);
+            const t=addTorp({side:sideNo(h),phase:'chute',x:h.x,z:h.z,alt:h.alt-1.5,h:h.h,life:V.light.life*D.life,spin:rng()<0.5?1:-1});
+            h.torps--; h.dropCd=18; st.stats.drops++; emit('drop',{id:t.id,x:t.x,z:t.z,alt:t.alt}); nextTask(h,tr);
           }
         }else if(L<8&&Math.abs(h.alt-h.need)<2){ h.phase='lower'; h.pt=0; }
       } break;
@@ -3098,10 +3136,10 @@ function createSim(opts){
         break;
       case 'dip':
         offShips(h); fly(h,h.tx,h.tz,H.alt,dt); h.pingT-=dt;
-        if(h.pingT<=0){ h.pingT=4; dipPing(h,tr,true); }
-        if((h.fix&&canAttack(h))||h.pt>=H.dwell||mustGoHome(h)){ h.phase='raise'; h.pt=0; if(!h.fix&&(++h.dips)%2===0) dropBuoy(h); }
+        if(h.pingT<=0){ h.pingT=4; eachSub(unitSide(h),(q,again)=>dipPing(h,tr,tr===st.enemy,q,again)); }
+        if((h.fix&&canAttack(h,tr))||h.pt>=H.dwell||mustGoHome(h,tr)){ h.phase='raise'; h.pt=0; if(!h.fix&&(++h.dips)%2===0) dropBuoy(h); }
         break;
-      case 'raise': offShips(h); fly(h,h.tx,h.tz,H.alt,dt); h.cable=Math.max(0,h.cable-H.winch*dt); if(h.cable<=0) nextTask(h); break;
+      case 'raise': offShips(h); fly(h,h.tx,h.tz,H.alt,dt); h.cable=Math.max(0,h.cable-H.winch*dt); if(h.cable<=0) nextTask(h,tr); break;
       case 'return': {
         if(!s){ h.phase='deck'; break; }
         const L=fly(h,s.x+Math.cos(s.h)*H.deckX,s.z-Math.sin(s.h)*H.deckX,H.deckY+10,dt,Math.cos(s.h)*s.speed,-Math.sin(s.h)*s.speed);
@@ -3153,8 +3191,8 @@ function createSim(opts){
     pWire=inp.wire!==0;
     stepPlayer(dt);
     stepDamage(dt); pSeal=inp.seal;
-    for(const s of st.ships) stepShip(s,dt);
-    for(const h of st.helos) stepHelo(h,dt);
+    for(const s of st.ships) stepShip(s,dt,picOf(s));
+    for(const h of st.helos) stepHelo(h,dt,picOf(h));
     for(const b of st.bios) stepBio(b,dt);
     pickWeapon();
     for(let k=st.torps.length-1;k>=0;k--){ const t=st.torps[k]; if(!(weaponOf(t)==='heavy'?stepHeavyTorp(t,dt):stepLightTorp(t,dt))) st.torps.splice(k,1); }
