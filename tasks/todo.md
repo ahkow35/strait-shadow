@@ -1,70 +1,220 @@
-# Plan: Stage 1, the Duel (Archer-class submarine)
+# Plan: Stage 2, the Convoy
 
-Source: the approved design, `tasks/2026-11-27-new-enemies-design.md`, sections 7 and 10. That document is the spec; this plan only orders the work and pins the terms the tests must check. No VISION.md in this repo, so there is no fit check.
+Source: the approved design, `tasks/2026-11-27-new-enemies-design.md`, sections 8 and 10. That document is the spec. This plan only orders the work and pins down the terms the tests must check. There is no VISION.md in this repo, so there is no fit check.
 
-**Proposed mode:** one build now, as two pull requests in sequence, each built by a background builder on its own branch, checked by the main session, and opened as a draft PR. Nothing is published to here.now until the owner says "go".
+Stage 1 (the Duel) is done: PRs #2 and #3, and later the capsule launch look in PR #5.
 
-## PR 1: general rules, same stored state (structural only, no new behaviour)
+**Proposed mode:** one build now, as three pull requests in sequence, each built after the previous one merges (not stacked).
+- Each is built by a background builder on its own branch, checked by the main session, and opened as a draft PR.
+- Nothing is published to here.now until the owner says "go".
+- Free Patrol is not touched in this stage. The MRCV joins it in stage 3.
 
-PR #2 (merged 2026-11-27)
+## PR 1: every hunter, weapon and picture takes its side and its target as parameters (structural only, no new behaviour)
 
-Revised after the plan critique (2026-11-27): the replay check fingerprints the whole game state, so PR 1 must not add or rename any stored field, or the "unchanged" test cannot be fair.
-- **Sides are worked out, not stored:** one function says which side a ship, helicopter, buoy, torpedo or decoy is on, from what already exists (the neutral flag, the kind, the torpedo's existing numeric side). Every "a frigate means hostile" assumption calls it.
-- **Pictures keyed by sensor group, not by side:** the existing shared enemy picture stays where it is and stays the surface opfor group's picture. The picture rules (detect, lure, decay, the hull-sonar check) take the picture to write as a parameter, plus a "shown" flag. Only the shown picture writes the shared statistics (first alert, highest level, time tracked) and emits alert messages. In stage 1 the Archer is its own group with its own picture on its ship record; in stage 2 the friendly side is one group with one picture per detected contact and no identity.
-- **Torpedoes get an owner and a weapon type, worked out from the existing numeric side:** the player's heavy torpedo code is made general (owner, target set, wire holder) so a non-player owner can fire it later; the light-torpedo code is made general in what it hunts. With only today's owners, behaviour is identical.
-- **Names the tests use stay** (the shared enemy picture, torpedo side, the input names), so the recorded inputs and scripted players are unchanged.
-- **Acceptance test:** the previous game file is taken from git; for every mission over fixed seeds, the result, reason, end tick, score, statistics, the full sequence of emitted events and the final state fingerprint of the old and new files are byte-for-byte equal (events live outside the saved state, so they are compared separately). The test stays in the suite.
-- Commit the design document and this plan in the same PR (docs only).
+claimed-by: stage 2 convoy plan 2026-12-01
 
-## PR 2: the Duel (built on PR 1 after it merges)
+Today every sensor rule, picture, hunting decision and enemy weapon assumes two things: the hunter is the opfor side, and the hunted thing is the player's boat. They read the boat's position, noise, depth, layer side, mast and exposure straight from the player record. They also read the one shown picture (`st.enemy`) for every decision. The Convoy needs a friendly side that hunts *any* submarine, the Archer included, with the same rules.
 
-claimed-by: new-enemies duel build 2026-11-27
+**This PR is the whole refactor, so the Convoy PR adds no restructuring. Everything below must be behaviour-neutral.**
+- **Sides for everything, worked out and never stored in today's missions.**
+  - **Torpedoes and noisemakers:** their numeric side gains a third value, friend (2). Nothing in today's missions creates one.
+  - **Helicopters and sonobuoys:** they take the side of the ship that owns them.
+  - **Ships:** a ship is friend when it carries a convoy mark that no ship in today's missions has.
+  - **`hostile` is split in two:**
+    - "Hunts submarines" covers a warship on the opfor or friend side.
+    - "Hostile to the boat" covers opfor only.
+    - Each existing use is pointed at the one it means: sensing, launch heard, own ping, collisions and datums.
+- **The hunted submarine is a parameter.**
+  - These are given the submarine they listen for:
+    - the ship hull sonar;
+    - the helicopter;
+    - the sonobuoys;
+    - active pings;
+    - the lure rule.
+  - A small function presents any submarine in one shape: position, noise, depth, below the layer, mast up and exposure.
+  - For the Archer the values are computed, never stored. Its mast is always down and its exposure is 0, because it has no such fields.
+- **Every decision takes a picture as a parameter.** That covers frigate steering, deck launch, pinging and the helicopter's attack. Today's missions pass `st.enemy` everywhere, so nothing changes.
+- **Enemy weapons aim at "submarines not on the weapon's side", plus that side's enemies' noisemakers.**
+  - A light torpedo's strike test uses the hull box of whichever submarine it reaches. The Archer's box is from stage 1.
+  - Today an opfor light torpedo and the Archer are on the same side, so the Archer is never a choice. Free Patrol therefore stays identical.
+- **No stored field in today's missions.** The fingerprint is the whole game state written out as JSON text, so any new key with a value breaks it. So does a change in key order, for example a rebuilt picture object.
+  - So PR 1 adds no field and does not rebuild picture objects.
+  - It drops the idea of a picture recording "whom it is of": nothing would aim by it, and it means nothing once two boats merge into one picture.
+  - Fields the Convoy needs (friendly pictures, the threatened flag, the identify timer, drones) are created only by the missions that use them, in PR 2 and PR 3.
+- **Existing function signatures keep their current argument lists.** New parameters go at the end with today's behaviour as the default. So the existing `sides` test, which calls the picture and sensing functions directly, runs unchanged.
+- **Acceptance tests.**
+  - **The byte-for-byte comparison, made stronger.**
+    - It is compared against main as it is now, which already has the Archer's own random stream.
+    - The stop at Free Patrol's first Archer wave is removed.
+    - At least one compared game must run past an Archer wave with a light torpedo in the water, and the test asserts that this happened.
+    - No test is deleted.
+  - **A positive "twin world" check, as stage 1 did.** A frigate with its helicopter, set to hunt the Archer instead of the boat in a test setup, detects it, holds a picture of it and drops a light torpedo that can hit it. The boat's picture stays untouched.
 
-**Carried over from PR 1's review (must be fixed here):** a ship-owned torpedo's lock-on event does not say what it locked on to, so the screen says "locked on to you" for any lock (and must say nothing at all for the hidden Archer's torpedo until the player can hear it); the "fooled" message assumes the boat's own torpedo; the neutral-hit messages name the ship kind even if the captain has not identified it (word them by what the captain knows); mission win rules and the end-of-game summary cannot yet tell who sank a ship (a ship sunk by a weapon that is not the boat's must not count as the captain's success).
+## PR 2: the MRCV, its drones and the friendly-picture store (built after PR 1 merges)
 
-In this order, each with its sim checks:
-1. **Submarine as a ship kind** with a depth, its own noise (the player's curve times 1.15), its own passive hull sonar (0.8 of a frigate's reach, layer and own-speed rules), and its own picture of the player. No active sonar. **It sees a raised mast only while it is itself at periscope depth** (its own periscope up), at the frigate's visual rule; below that it has only its ears.
-2. **Player's sonar:** new class Submarine (letter S), identified through the existing steps; a rough above/below-the-layer note once classified.
-3. **Browser checks:** the existing torpedo-settings checks count rows and choices (desktop and phone); update those counts and indices for the new row, keeping their layout and tap-size checks.
-4. **Torpedo depth:** a Shallow / Deep setting with the existing torpedo settings, sent with each launch like the existing run-depth choice (so replays record it; not named `search`, which is already taken). Shallow is today's weapon unchanged against ships. **Deep (my call):** the torpedo searches at one depth chosen at launch from the contact's layer note: below the layer, the layer depth plus 30 m; above the layer, half the layer depth but no shallower than 20 m; no note yet, below the layer. Its seeker hears within 40 m above or below that depth and then homes in three dimensions. The firing computer suggests Deep on a Submarine contact.
-5. **Archer behaviour:** creep, stop and listen, sprint; close and fire on a firm picture; evade a torpedo (turn, sprint, noisemaker, change depth across the layer). Its torpedo is the player's weapon, wire-corrected while its picture is fresh, homing on the loudest thing in its cone.
-6. **Out of action** for a submarine: loses way, air plume at the surface, goes quiet; non-gory.
-7. **The mission "Silent Hunt"** after Strait Shadow, with its stars, a scripted player entry, pass marks, random players, replay.
-8. **Free Patrol:** from wave 3 a wave may be the Archer, at most one alive, its picture separate from the frigates'. The roll uses a new, fourth random stream used for nothing else (the existing secondary streams already drive traffic, listening and sea life), so every other mission stays byte-identical to PR 1 and Free Patrol stays identical until the first Archer wave. Archer torpedoes do not count towards the surface side's attack level or its torpedo cap.
-9. **3D model** of the Archer from public photos, low and high detail, no numbers or flags.
-10. **Help** lines for the Archer and the depth setting; a browser-check mode `stagek` with screenshots at desktop and phone size, and the `perf` mode with the Archer on screen.
+- **The friendly-picture store**, created only by a mission that has a convoy:
+  - up to 3 pictures, none of them with an identity;
+  - the threatened flag;
+  - the identify timer.
+- **Rules for the store:**
+  - **A detection at "area" or "fix" level** updates the nearest picture whose circle it falls inside. Otherwise it starts a new picture.
+  - **When all 3 are in use,** a new detection updates the nearest picture instead.
+  - **A bearing-only cue** only refreshes the nearest existing picture. It starts a new one only when there are none, so cues cannot fill the slots with ghosts of one boat.
+  - **A noisemaker** lures the friendly picture nearest to it.
+  - **A picture that falls to level 0** is removed.
+- **The MRCV as a ship kind.**
+  - It has the frigate's hull sonar reach and the frigate's radar and lookout rules.
+  - It is about 150 m long, a little slower and louder than the frigate, and has more hit points.
+  - It carries no weapons yet; those are stage 3.
+  - Its sonar class is "Combat vessel" (letter V).
+- **Drones live in a list of their own, not among the ships.** Torpedoes, missiles, collisions and the hit code never see them.
+  - **Surface drones, 3:**
+    - they hold a line 2 to 4 km ahead of the MRCV, at least 1.5 km apart;
+    - they listen at 0.6 of a frigate's reach;
+    - they ping every 60 to 90 s, staggered;
+    - they are slow.
+  - **Air drones, 2:**
+    - they sweep out to about 5 km;
+    - they see a mast within 1.5 km.
+  - **What drones do:** they write only to their mother ship's side's store. Before the convoy is threatened they hold station; after it, they fan out.
+- **3D models** from public photos of *Victory*, at the frigate's detail, low and high:
+  - a composite mast with four flat radar panels;
+  - a flight deck, hangar and stern ramp;
+  - a 16 m surface drone;
+  - a small vertical take-off air drone.
+
+  No hull numbers, no flags.
+- **Tests:**
+  - **Sim checks:**
+    - the store rules above, using a picture the test supplies;
+    - the drone gap always holds;
+    - the drones' reach and visual range;
+    - drones write only to their side's store.
+  - **Browser mode `stagel`:** an MRCV with drones placed by a test hook, with screenshots at desktop and phone size.
+  - **Performance:** `perf` with them on screen.
+- **Unchanged:** the byte-for-byte test still passes, because no existing mission creates any of this.
+
+## PR 3: the Convoy mission and the friendly side's behaviour (built after PR 2 merges)
+
+1. **The convoy (design 8.1).**
+   - Five merchants in two columns at about 12 kn, with the frigate (and its helicopter) and the MRCV on the flanks.
+   - The planned route is drawn on the plot.
+   - The convoy merchants are merchant ships with the convoy mark and **without** the neutral flag. Their model is the merchant model, never a frigate fallback; a test asserts this.
+   - **Convoy merchants have 2 hit points, so one torpedo sinks one (my call).** That makes the Archer's ambush decisive and the idle row reachable.
+2. **The friendly side (design 8.2), through the PR 1 parameters and the PR 2 store.**
+   - **Each frigate, helicopter and drone acts on** the friendly picture nearest to it inside its search area. A firm picture is attacked.
+   - **Before the convoy is threatened:** they escort and do not ping.
+   - **After it is threatened:**
+     - the frigate pings;
+     - the helicopter dips;
+     - the drones fan out.
+3. **The plot** in soft blue: friendly ships, and a live circle at each friendly picture, sized by its uncertainty.
+4. **Identify yourself** (design 8.2).
+   - The friendly side drops every picture whose circle holds the boat's position at that moment. They are told where you are, so reading the true position here is fair.
+   - It forms no new picture of the boat while the mark lasts.
+   - Weapons already in the water carry on.
+   - **The 1.5 s with the mast up is a real risk (accepted):** the escorts may sight the mast before the mark takes effect, and that alone can make the convoy threatened.
+5. **Friendly fire (design 8.3).**
+   - A convoy hit gets its own message, worded by what the captain knows.
+   - It is not treated as a neutral hit: no neutral penalty, and no "neutral" ending on Hard.
+   - It adds no score and does not count as a hit in the statistics.
+   - Sinking the friendly frigate or MRCV is not a "frigate put out of action".
+6. **The Archer in the convoy (design 8.4).**
+   - It hears the convoy with its own hull sonar and keeps its own picture of a target ship. It never reads true positions.
+   - It lies in wait near the route, fires at the nearest convoy ship in reach, and evades.
+   - **It fires again after evading while it has torpedoes and a picture (my call).**
+   - It attacks the boat first if its picture of the boat is firm and the boat is closer than its target.
+7. **Win, lose, stars and time limit.**
+   - The time limit is the time the convoy takes to cross its route, plus 5 minutes.
+   - A Convoy entry in `PLAYERS` (the scripted hunter), pass marks, 200 random players, and replay.
+8. **Balance rows (design 8.5)**, with the setups below, within 10 points over 40 seeds.
+   - **The idle row** is a check, not a tuned rate: the idle player loses on every seed the existing idle check uses (6). The Archer starts close enough to the route to fire before anything can make the convoy threatened.
+9. **Help, and browser checks.**
+   - Help lines for the Convoy, the friendly colour and identifying yourself.
+   - A browser mode, `stagem2`: screenshots at desktop and phone size, and `perf` with the convoy on screen.
 
 ## Definitions (what the tests check)
 
-- **Detected first:** the Archer has detected the player when its picture reaches contact level (2) or better. The player has detected the Archer when a contact on it is on the player's plot (the existing listening rules create one). Whichever happens first wins that balance row.
-- **Firm picture:** the picture's underlying level (not the displayed one) is fix (3) and its last fix is no more than 8 s old. A later, vaguer cue does not refresh it.
-- **Hidden awareness:** while only the Archer hunts the player, the threat indicator, alert messages and the shared statistics never move, whatever the Archer's picture is. Leaks to close: the player's mast sighting applies to surface ships only (a submerged Archer is never "sighted"); Archer torpedoes never raise the surface attack level; a hidden group never emits the messages that announce a detection (mast seen, torpedo heard and evading, alert) and never cancels time compression. A test runs three Archer paths, hearing the player, seeing the raised mast, and hearing an incoming torpedo, plus an Archer attack, and asserts the indicator, those messages and the statistics stay quiet.
-- **End-of-game summary (my call):** "Undetected" refers to the surface side as today; if the Archer ever reached contact level, the summary adds "Heard by the Archer".
-- **Out of action (submarine):** hull points reach zero; it then stops, makes no further decisions, fires nothing, and its noise falls to zero within 20 s.
-- **Unchanged (PR 1):** as in PR 1's acceptance test above.
-- **Shallow band:** against ships, today's rules exactly: search depth 6 m, seeker hears within 15 m of it, a hit needs the torpedo shallower than 13 m, arming after 300 m of run, all unchanged.
-- **Hitting a submarine (any torpedo, Shallow or Deep):** an armed torpedo hits a submarine only when it is inside the submarine's hull box in three dimensions: hull length by beam, and the hull's height centred on the submarine's depth. No radius larger than the hull is used. So a Shallow torpedo at 6 m passes harmlessly over a submarine at 40 m, and one on its deep transit run could hit a submarine it happens to pass through at that depth, which is fair.
+- **Contact level, firm picture, out of action:** as in stage 1.
+  - Contact level is level 2.
+  - A firm picture has an underlying level of 3 and a fix no older than 8 s.
+  - A ship is out of action when its hit points reach zero.
+- **Convoy ship:** the five merchants, the frigate and the MRCV. Not the helicopter or the drones.
+- **Threatened:** becomes true when the Archer launches a torpedo, or when any friendly detection of any submarine, at any level, puts the picture's position within 6 km of a convoy ship still in action. This matches the spec's "detects any submarine". Once true, it stays true.
+  - It takes effect from the moment it is set: any unit that reads it later in the same step acts on it.
+- **Damaged (convoy ship):** it has lost hit points.
+- **Sunk:** out of action. Any convoy ship out of action, from any cause, loses the mission.
+- **Same step (my call):** if a convoy ship is sunk and the Archer is put out of action in the same step, the mission is lost. The convoy lost a ship.
+- **Convoy leaves the area:** every convoy ship still in action has crossed the route's end line. That is a win if none is sunk.
+- **Win credit (my call):** the Archer out of action before any convoy ship is sunk is a win, whoever's weapon did it. A kill by a weapon that is not the boat's adds no score and no hit to the statistics.
+- **Inside a friendly search area:** the boat's true position is within the drawn radius of a friendly picture at level 2 or better.
+- **Attacked by a friendly:** a friendly light torpedo enters the water, or a friendly helicopter starts an attack run, on a picture with the boat inside its radius.
+- **Identified:** the mast held up at periscope depth for at least 1.5 s within 2 km of the frigate or the MRCV. Drones and the helicopter do not count. The mark lasts 90 s from the last time the mast was held up like this.
+- **What the captain is shown (my call):** the threat word, alerts, time compression and the "tracked" counters follow the opfor surface side only, as in stage 1. In the Convoy they stay quiet. The friendly side's interest in you shows only as the blue circles, and as an incoming torpedo heard like any other.
+
+## Balance row setups
+
+- **Torpedo into the convoy's middle:** a scripted player 3 km abeam of the convoy fires one Shallow torpedo at the bearing of the convoy's centre, with no wire commands. The row counts the seeds where it hits a convoy ship.
+- **Loiter, unidentified:**
+  - **Setup:** after the convoy is threatened, a scripted player closes at 5 kn to 2.5 km from the nearest escort and holds 30 m depth for 3 minutes, never raising the mast.
+  - **Counted:** the seeds where a friendly attacks it, out of 40.
+  - **Excluded:** a seed where it is never inside a search area is excluded and reported. More than 10 excluded fails the row as untestable.
+- **Loiter, identified:**
+  - **Setup:** the same player raises the mast within 2 km of an escort before closing, and again every 80 s.
+  - **Counted:** the seeds where a friendly attack is *started* after its first identification.
+  - It is meaningful because a sighting during the 1.5 s can still bring an attack.
 
 ## Shared records
 
-Single player, one deterministic simulation step at a time: no two writers ever touch a record at the same moment. Within one step the order is fixed by the existing step function (player, damage, ships and helicopters, sea life, weapons, missiles and defences, then sensing, listening and picture decay). **That order is kept exactly**; new code slots into the existing phases (the Archer's decisions with the ships, its sensing with the existing sensing), so a detection still acts on the next step as today. The only stored record is the existing settings and stars in browser storage, written as today; a new mission adds a key in the same record, last write wins, as now.
+This is single player, with one deterministic simulation step at a time, so no two writers ever touch a record at the same moment. The existing step order is kept:
+1. player;
+2. damage;
+3. ships and helicopters;
+4. sea life;
+5. weapons;
+6. missiles and defences;
+7. sensing, listening and picture decay.
+
+New code slots into those phases:
+- convoy, drone and Archer decisions go with the ships;
+- friendly and drone sensing go with sensing.
+
+Several friendly sensors may write the same friendly picture in one step. They do so in that fixed order, by the store rules in PR 2. The only browser-stored record is the existing settings and stars; the new mission adds a key, last write wins, as now.
 
 ## Bad input and half-finished work
 
-- **Stale picture:** the Archer acts only on its own picture; when it decays (same timings as today's), it stops attacking and goes back to searching. It never reads the player's true position.
-- **A launch with no depth choice** (old recorded inputs, the random players) is Shallow.
-- **A mission ended mid-torpedo:** weapons in the water stop with the mission, as today.
-- **Ship kinds the model code does not know** still fall back as today, but the submarine has its own model, so it never falls back to a frigate (a test asserts that).
+- **Two submarines close together** may merge into one friendly picture. That is fair, and it is how the boat gets mistaken for the Archer.
+- **A picture whose submarine is gone** decays by the existing timings and is removed at level 0.
+- **Identify while a friendly torpedo runs:** the torpedo carries on homing. Only new attacks stop.
+- **A launch with no depth choice** (old recorded inputs, the random players) is Shallow, as today.
+- **The mission ends mid-attack:** weapons in the water stop with the mission, as today.
+- **Model fallback:** the MRCV, both drones and the convoy merchants have their own models and never fall back to a frigate. A test asserts this.
 
-## Plan critique
+## Testing and run time
 
-A fresh-context reviewer (Opus, high effort) critiqued this plan on 2026-11-27. Its six findings are folded in above: the fair "unchanged" test, the torpedo generalisation moved into PR 1, test names kept, pictures keyed by sensor group, the awareness leaks, and the undefined terms.
+The full sim suite already takes about 270 s, and the Convoy rows add more. The main session runs it in the background and reads the result when it ends, never against the 10-minute foreground limit. Browser checks run outside the sandbox as before.
 
 ## Risk
 
-High for PR 1 (it touches every mission's enemy logic and the torpedo code; a mistake changes all existing play), medium for PR 2 (new behaviour, additive on PR 1). Both get a cross-model review if the owner authorises one.
+- **PR 1: high.** It touches every mission's sensing, decisions and enemy weapons. A mistake changes all existing play, which is why it has the strengthened byte-for-byte test.
+- **PR 2: low to medium.** It adds a new kind, a store and drones that no existing mission uses.
+- **PR 3: medium.** It is new behaviour in a new mission.
+
+PRs 1 and 3 get a cross-model review if the owner authorises one.
 
 ## Suggestions (not in scope; for the owner's approval only)
 
-- A short recorded playthrough (GIF) of the duel for the owner to judge the feel before publishing.
-- A sound cue for the Archer's sprint (its transient), so hearing it is audible as well as plotted.
+- A short recorded playthrough (GIF) of the Convoy for the owner to judge the feel before publishing.
+- A hint the first time the player enters a friendly search area while unidentified ("The escorts may take you for the Archer"), shown once per mission.
+
+## Plan critique
+
+A fresh-context reviewer (Opus, high effort) critiqued this plan on 2026-12-01. All eight of its findings are folded in above:
+- the "unchanged" test stopped Free Patrol before the risky case;
+- new stored fields break the fingerprint;
+- "friend" was defined for ships only;
+- the idle row contradicted the win rules;
+- undefined terms and balance setups;
+- the store and the threatened flag were in the wrong PR;
+- same-step precedence;
+- the convoy merchants' record type.
