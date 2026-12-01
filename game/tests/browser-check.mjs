@@ -13,6 +13,7 @@
 //   node game/tests/browser-check.mjs stagei    1280x800, then the phone tabletop: the Solution box and card, held values and Auto, the torpedo settings, Swim-out, Next torpedo, Retarget, Reject and the seeker view (about 3 minutes; it also runs with desktop and with stageh)
 //   node game/tests/browser-check.mjs stagej    1280x800, then the phone tabletop: Y and the Weapon row, the Attack and Tubes rows, a swap and its cancel, refused launches, a launch on the plot with its datum, the ship's defences, the 3D pictures (about 3 minutes)
 //   node game/tests/browser-check.mjs stagek    1280x800 and 390x844: the Duel. Silent Hunt on the title, the Archer drawn at its depth (its own model, never a frigate), the Search depth row and the Deep suggestion, the layer note, the hidden hunt, the Archer out of action, Help (about 2 minutes)
+//   node game/tests/browser-check.mjs stagel    1280x800 and 390x844: the MRCV and its drones (the Convoy plan, PR 2). An MRCV with three surface and two air drones put in by a test hook: each drawn with its own model (never a frigate), near and far, the MRCV's size and mast within the sim's table, and the drones' sizes on screen (about 2 minutes)
 //   node game/tests/browser-check.mjs stagef    1280x800 and the phone: every mission open from the start; sea life as sonar contacts, the Biologic class, the fire confirm, the map, shrimp beds, the outside camera, detail by distance, sounds (about 3 minutes)
 // Several can be given at once, separated by commas (desktop,phone,live,edge); with no name, everything except perf runs (about 25 minutes).
 // Headless Chrome needs the command sandbox off. The game rules themselves are tested in sim.test.mjs, without a browser.
@@ -2446,6 +2447,57 @@ async function stagejTable() {
 
 const alertTextOf = () => ev('document.getElementById("alert").textContent');
 
+// Stage L, the MRCV and its drones (the Convoy plan, PR 2), at 1280x800 and then on the phone at 390x844. Nothing yet makes an MRCV in a mission, so a test hook puts one in
+// beside the boat (an MRCV with its five drones), and the model is checked as a person would see it: the right model, near and far, never the frigate.
+async function stagel() {
+  for (const [w, h, phone, tag] of [[1280, 800, false, '1280'], [390, 844, true, '390']]) {
+    await size(w, h, phone); await open('?test=1&seed=7' + (phone ? '&table=1' : '')); await ev(HELPERS);
+    await ev('__G.start(7,"duel"); (function(){ const G=__G, st=G.sim.state, p=st.player, api=G.sim.api; for(const s of st.ships) if(s.kind==="submarine"){ s.x=p.x+40000; s.z=p.z; }'
+      + ' for(const s of st.ships) if(s.kind!=="submarine"){ s.x=p.x+30000; s.z=p.z+30000; } for(const hl of st.helos){ hl.x=p.x+40000; hl.z=p.z+40000; }'
+      + ' api.friend(); const m=api.addShip({kind:"mrcv",convoy:true,x:p.x+Math.cos(p.h)*10,z:p.z-Math.sin(p.h)*10-250,h:p.h,wp:[]}); m.speed=0; const dr=api.addDrones(m);'
+      + ' G.input.throttle=0; G.input.depthCmd=9; window.__mrcv=m.id; window.__drones=dr.map(d=>d.id); G.stepFrames(3); })(); 1');
+    const mid = await ev('window.__mrcv'), dl = await ev('window.__drones'), ids = { s: dl[0], a: dl[3] };
+    // the outside camera on an entity, from a bearing off its heading (az), a height (el, radians) and a distance (r)
+    const eye = async (id, az, el, r) => { await ev('(function(){ const G=__G; G.eyeSet(2,' + id + '); G.eye.az=' + az + '; G.eye.el=' + el + '; G.eye.r=' + r + '; G.effects.say("",2,0.02); G.stepFrames(2); })(); 1'); await frames(8); await sleep(300); };
+    // the whole ship, from the beam: the long hull, the flight deck aft and the mast with its four panels
+    await eye(mid, 1.2, 0.16, 330);
+    const far = await ev('(function(){ const t=__G.tops("mrcv"), f=__G.tops("frigate"); return {lod:__G.lod.filter(q=>!q.sub),drones:__G.drones,drawn:__G.drawn3,tops:t,frigate:f,table:StraitSim.V.tops.mrcv,low:+(StraitSim.V.helo.deckY+2.6).toFixed(2),shade:__G.shade.kinds}; })()');
+    await shot('l01-mrcv-with-its-drones-' + tag);
+    const mv = far.lod.find(q => q.kind === 'mrcv');
+    note(!!mv && far.lod.filter(q => q.kind === 'frigate').length === 0 && far.lod.filter(q => q.kind === 'mrcv').length === 1, tag + ': the MRCV is drawn with its own model and no frigate is drawn in its place', far.lod);
+    note(far.tops.x1 - far.tops.x0 > 140 && far.tops.x1 - far.tops.x0 < 160 && far.tops.x1 - far.tops.x0 > far.frigate.x1 - far.frigate.x0 + 20 && far.tops.top > far.frigate.top - 10 && !!far.shade.mrcv && far.shade.mrcv.cell > 0 && far.shade.mrcv.side >= 512,
+      tag + ': the MRCV model is its own shape (about 150 m long, longer than the frigate), with its own shade map and weathering picture', { mrcv: far.tops, frigate: far.frigate });
+    note(far.tops.top <= far.table.top && far.tops.hw <= far.table.hw + 0.3 && far.tops.out < far.low, tag + ': no part of the MRCV model stands higher or wider than the sim says, and nothing outside the sim\'s box reaches rotor height (' + far.low + ' m)', { top: far.tops.top, table: far.table, out: far.tops.out, outAt: far.tops.outAt });
+    const sd = far.drones.filter(d => d.kind === 'sdrone'), ad = far.drones.filter(d => d.kind === 'adrone');
+    note(sd.length === 3 && ad.length === 2 && far.drawn.drones === 5 && far.drones.every(d => d.shown) && !far.drones.some(d => d.kind === 'frigate' || d.kind === 'mrcv'), tag + ': the three surface drones and two air drones are drawn, each as itself', far.drones);
+    // the close-up: the stern and the flight deck, then the superstructure and the mast, in the detailed model
+    await eye(mid, 2.5, 0.22, 85);
+    const near = await ev('__G.lod.find(q=>q.kind==="mrcv")');
+    await shot('l02-mrcv-flight-deck-and-stern-' + tag);
+    note(!!near && near.detail && near.px > 150, tag + ': close by, the MRCV is drawn in full detail', near);
+    await eye(mid, 0.6, 0.14, 100);
+    await shot('l03-mrcv-mast-and-hangar-' + tag);
+    await eye(mid, -0.7, 0.2, 130);
+    await shot('l04-mrcv-bow-quarter-' + tag);
+    // a surface drone next to the ship's drone line, close, then far; the air drone brought low for the picture
+    await eye(ids.s, 0.9, 0.14, 24);
+    const sdn = await ev('__G.drones.find(q=>q.kind==="sdrone")');
+    await shot('l05-surface-drone-close-' + tag);
+    note(!!sdn && sdn.detail && sdn.px > 60, tag + ': a surface drone close by is drawn in full detail', sdn);
+    await eye(ids.s, 0.9, 0.1, 450);
+    const sdf = await ev('__G.drones.find(q=>q.kind==="sdrone")');
+    await shot('l06-surface-drone-far-' + tag);
+    note(!!sdf && !sdf.detail && sdf.shown, tag + ': far off the same drone is drawn in its simple model', sdf);
+    await ev('(function(){ const d=__G.sim.state.drones.find(q=>q.id===' + ids.a + '); d.alt=16; __G.stepFrames(3); })(); 1'); await eye(ids.a, 0.7, 0.3, 14);
+    const adn = await ev('__G.drones.find(q=>q.kind==="adrone")');
+    await shot('l07-air-drone-close-' + tag);
+    note(!!adn && adn.detail && adn.y > 10, tag + ': an air drone close by is drawn in full detail, in the air (' + (adn && adn.y) + ' m)', adn);
+    await eye(ids.a, 0.7, 0.3, 420);
+    const adf = await ev('__G.drones.find(q=>q.kind==="adrone")');
+    note(!!adf && !adf.detail && adf.shown, tag + ': far off the air drone is drawn in its simple model', adf);
+  }
+}
+
 // Stage K, the Duel (the plan, PR 2), at 1280x800 and then on the phone at 390x844
 async function stagek() {
   const key = async (code, k, vk) => { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', code, key: k, windowsVirtualKeyCode: vk }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key: k, windowsVirtualKeyCode: vk }); await ev('__G.stepFrames(3); 1'); await frames(3); };
@@ -2533,6 +2585,7 @@ try {
   else if (want('stagef')) { await size(390, 844, true); await open('?test=1&seed=7&table=0'); await ev(HELPERS); await stagefPhone(); }
   else if (want('stagegphone')) { await size(390, 844, true); await open('?test=1&seed=7&table=0'); await ev(HELPERS); await stagegPhone(); }
   if (want('stagek')) await stagek();
+  if (want('stagel')) await stagel();
   if (want('edge')) await edge();
 } catch (e) { failed++; console.log('FAIL script stopped: ' + (e && e.stack || e)); }
 const errs = c.errors.filter(e => !/favicon|GPU stall due to ReadPixels|willReadFrequently/.test(e));

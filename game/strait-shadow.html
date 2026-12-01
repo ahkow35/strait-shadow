@@ -956,7 +956,7 @@ const V={
 const LEVELS=['unaware','suspicious','searching','tracking','attacking'];
 // Stage J: what a hit is reported as (e is the hit event). Damage comes in 1 or 2 points now, so the words give the ship's state, never a count of shots still needed.
 function hitText(e){
-  const n=e.kind==='hulk'?'hulk':e.kind==='cargo'?'high-value ship':e.kind==='merchant'?'merchant ship':e.kind==='fishing'?'fishing boat':'frigate';
+  const n=e.kind==='hulk'?'hulk':e.kind==='mrcv'?'Victory-class combat vessel':e.kind==='cargo'?'high-value ship':e.kind==='merchant'?'merchant ship':e.kind==='fishing'?'fishing boat':'frigate';
   return (e.weapon==='missile'?'Missile hit '+(e.where==='fore'?'forward':e.where==='aft'?'aft':'amidships')+'.':e.kind==='hulk'?'Hit on the hulk!':'Hit!')
     +(e.kind==='hulk'||e.hp<=0?'':' The '+n+' is '+(e.hp>e.max/2?'damaged.':'badly damaged.'))+(e.gun?' Their gun is out of action.':'');
 }
@@ -3411,7 +3411,7 @@ const REDUCED=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)
 const SIM=window.StraitSim, GV=SIM.V, STEP=SIM.STEP, wrap=SIM.wrap;
 const ALL_IDS=Object.keys(SIM.MISSIONS), isMission=m=>typeof m==='string'&&ALL_IDS.indexOf(m)>=0;
 const ENDLESS=m=>!!SIM.MISSIONS[m].endless, MISSION_IDS=ALL_IDS.filter(m=>!ENDLESS(m)), PATROL=ALL_IDS.filter(ENDLESS)[0];
-const CLS={frigate:'Frigate',cargo:'High-value ship',merchant:'Merchant',fishing:'Fishing boat',hulk:'Hulk',bio:'Biologic',submarine:'Submarine'}, NEUTRAL={merchant:1,fishing:1}, LETTER={frigate:'F',cargo:'H',merchant:'M',fishing:'B',submarine:'S'};
+const CLS={frigate:'Frigate',mrcv:'Combat vessel',cargo:'High-value ship',merchant:'Merchant',fishing:'Fishing boat',hulk:'Hulk',bio:'Biologic',submarine:'Submarine'}, NEUTRAL={merchant:1,fishing:1}, LETTER={frigate:'F',mrcv:'V',cargo:'H',merchant:'M',fishing:'B',submarine:'S'};
 // the Duel: the rough note on a classified submarine of which side of the layer it was heard on
 const layerNote=c=>c&&c.layer?' \u00b7 '+c.layer+' the layer':'';
 const clsName=c=>CLS[c]||'Unknown contact';
@@ -4593,24 +4593,24 @@ const FISH_GEO=(function(){
 // one picture per kind of ship for its sides: the tone of each plate, the frames showing through, dirt and rust run down from the deck drains and the anchor.
 // Red holds dirt, green rust, blue the tone of the plate. It is laid on by length and height, the same on both sides.
 function sideTexture(kind,M){
-  const ST=kind==='frigate'?FRIG_ST:kind==='cargo'?CARGO_ST:kind==='merchant'?BOX_ST:null, w=M.w, d=M.d, E=[];
+  const ST=kind==='frigate'?FRIG_ST:kind==='mrcv'?MRCV_ST:kind==='cargo'?CARGO_ST:kind==='merchant'?BOX_ST:null, w=M.w, d=M.d, E=[];
   let xa=1e9, xb=-1e9, top=1;
   for(let i=0;i<w;i++){ let j=0; while(j<d&&M.H[j*w+i]<=M.yLow) j++; E.push(j<d?M.H[Math.min(j+1,d-1)*w+i]:NaN); if(j<d){ const x=M.x0+(i+0.5)*M.cell; xa=Math.min(xa,x); xb=Math.max(xb,x); } }
   if(ST){ xa=ST[0][0]; xb=ST[ST.length-1][0]; }
   const deck=x=>ST?sect(ST,clamp(x,xa,xb))[1]:E[clamp(Math.round((x-M.x0)/M.cell-0.5),0,w-1)];
   for(let x=xa;x<=xb;x+=1){ const y=deck(x); if(y>top) top=Math.min(y,12); }
   const ya=-0.6, yb=top+0.4, big=xb-xa>60, W=big?(LITE?1024:2048):512, Hc=big&&!LITE?128:64, c=document.createElement('canvas'); c.width=W; c.height=Hc;
-  const g=c.getContext('2d'), kx=W/(xb-xa+2), ky=Hc/(yb-ya), X=x=>(x-xa+1)*kx, Y=y=>(yb-y)*ky, old=kind==='hulk'?0.9:kind==='frigate'?0.3:0.7;
+  const g=c.getContext('2d'), kx=W/(xb-xa+2), ky=Hc/(yb-ya), X=x=>(x-xa+1)*kx, Y=y=>(yb-y)*ky, old=kind==='hulk'?0.9:kind==='frigate'||kind==='mrcv'||kind==='sdrone'?0.3:0.7;
   let seed=kind.length*7919+17; const rnd=()=>{ seed=(Math.imul(seed,1103515245)+12345)&0x7fffffff; return seed/0x7fffffff; };
   g.fillStyle='rgb(0,0,128)'; g.fillRect(0,0,W,Hc);
-  const bay=kind==='frigate'?1.2:kind==='fishing'?0.8:2, row=1.15;
+  const bay=kind==='frigate'||kind==='mrcv'?1.2:kind==='fishing'||kind==='sdrone'?0.8:2, row=1.15;
   for(let x=xa;x<xb;x+=bay*2) for(let y=ya;y<yb;y+=row){ g.fillStyle='rgb(0,0,'+Math.round(128+(rnd()-0.5)*40)+')'; g.fillRect(X(x),Y(y+row),bay*2*kx+1,row*ky+1); }
   g.fillStyle='rgba(0,0,92,0.32)'; for(let x=xa;x<xb;x+=bay) g.fillRect(X(x)-0.5,0,Math.max(1,0.05*kx),Hc);
   g.globalCompositeOperation='lighter';
   const run=(x,y,len,wd,col,a)=>{ const gr=g.createLinearGradient(0,Y(y),0,Y(y-len)); gr.addColorStop(0,'rgba('+col+','+a.toFixed(2)+')'); gr.addColorStop(1,'rgba('+col+',0)'); g.fillStyle=gr;
     g.beginPath(); g.moveTo(X(x-wd/2),Y(y)); g.lineTo(X(x+wd/2),Y(y)); g.lineTo(X(x+wd*0.2),Y(y-len)); g.lineTo(X(x-wd*0.2),Y(y-len)); g.closePath(); g.fill(); };
   // drains along the deck edge, each with what has run down from it
-  const gap=kind==='fishing'?2.4:kind==='frigate'?5.5:7;
+  const gap=kind==='fishing'||kind==='sdrone'?2.4:kind==='frigate'||kind==='mrcv'?5.5:7;
   for(let x=xa+gap*0.6;x<xb-gap*0.4;x+=gap){
     const y=deck(x)-0.32; if(!(y>0.8)) continue;
     g.fillStyle='rgb(215,0,0)'; g.fillRect(X(x-0.26),Y(y+0.06),0.52*kx,Math.max(1.5,0.12*ky));
@@ -4634,12 +4634,144 @@ function sideTexture(kind,M){
   const t=new T.CanvasTexture(c); t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
   return {tex:t,box:new T.Vector4(xa-1,ya,1/(xb-xa+2),1/(yb-ya))};
 }
+/* ---------- the MRCV and its drones ---------- */
+// The MRCV: a 150 m combat vessel with a flight deck and hangar aft, a stern ramp for launching boats and a composite mast with four flat radar panels. It has no gun, no launcher and no
+// torpedo tube. Stations are in the frigate's form: [x, deck y, deck half-width, knuckle y, knuckle half-width, bilge y, bilge half-width, keel y]. The deck is kept low aft (the sim keeps a
+// low helicopter out of the box in V.tops.mrcv, and everything outside it stands under rotor height).
+const MRCV_ST=[[-75,5.4,8.8,1.4,8.4,-0.3,7.2,-1.0],[-62,5.5,9.8,1.5,9.4,-3.0,8.0,-5.0],[-35,5.7,10.4,1.5,10.0,-3.8,8.6,-6.0],[0,5.9,10.4,1.5,10.0,-3.9,8.8,-6.4],[28,6.3,10.0,1.6,9.4,-3.5,7.6,-6.2],
+  [48,6.9,8.2,1.9,7.2,-2.6,5.0,-5.4],[62,7.5,5.0,2.6,3.4,-1.2,1.5,-3.2],[69,7.9,2.2,4.0,0.9,2.0,0.3,0.5],[73,8.1,0.2,7.0,0.08,6.8,0.04,6.2]];
+// the blocks of the superstructure, shared by the near and the distant model
+const MRCV_B={HAN:blk(-46,-28,9.6,-45.5,-28,9.0,5.6,14.6,0,1.4),AFT:blk(-28,0,10,-27,-2,8.8,5.8,15.6,1.5,0),MAST:blk(-17,-5,4.6,-15.6,-6.4,3.2,15.6,31,1.2,1.2),
+  BRG:blk(10,31,10,11.5,29,8.6,6.4,14.6,3,0.6),DOME:blk(16,24,5,17,23,3.8,14.6,18,1,1)};
+const MRCV_COL={G:0x8f9aa0,G2:0x79848b,DK:0x4a5256,D2:0x363d41,RED:0x5a3a36,BOOT:0x1e2225,GLASS:0x1d2830,WH:0xd5dad6,DOME:0xc9d1d4,RAIL:0x8c979d};
+// a hull's cross-section: the frigate's ring through the stations
+const mrcvHalf=q=>{ const yd=q[1], hd=Math.max(q[2],0.05), yk=q[3], hk=Math.max(q[4],0.04), yb=q[5], hb=Math.max(q[6],0.02), pt=y=>{ const t=clamp((yk-y)/Math.max(yk-yb,0.01),0,1); return [lerp(hk,hb,t),lerp(yk,yb,t)]; };
+  return [[hd,yd],[hk,yk],pt(0.75),pt(-0.15),[hb,yb],[0,q[7]]]; };
+// the four flat radar panels of the mast: one on each face, a little proud of it
+function mrcvPanels(add){
+  const M=MRCV_B.MAST, C=blkAt(M,25.8), cx=(C.x0+C.x1)/2;
+  add(0.22,4.6,4.4,C.x1+0.14,25.8,0,0,0,-0.07); add(0.22,4.6,4.4,C.x0-0.14,25.8,0,0,0,0.07);
+  add(4.4,4.6,0.22,cx,25.8,C.h+0.14,-0.07,0,0); add(4.4,4.6,0.22,cx,25.8,-C.h-0.14,0.07,0,0);
+}
+const MRCV_GEO=(function(){
+  const C=MRCV_COL, P=[], ST=MRCV_ST;
+  const ring=q=>{ const [x,yd,hd,yk,hk,yb,hb,y0]=q, t=clamp((yk-0.2)/(yk-yb),0,1), hw=lerp(hk,hb,t), yw=lerp(yk,yb,t);
+    return [[hd,yd],[hk,yk],[hw,yw],[hb,yb],[0,y0],[-hb,yb],[-hw,yw],[-hk,yk],[-hd,yd]].map(v=>new T.Vector3(x,v[1],v[0])); };
+  const rings=ST.map(ring); rings.unshift(rings[0].map(v=>new T.Vector3(v.x,2.0,0)));
+  const hull=loft(rings,true).toNonIndexed(); hull.computeVertexNormals();
+  { const p=hull.attributes.position, nm=hull.attributes.normal, col=new Float32Array(p.count*3), a=new T.Color(C.G), b=new T.Color(C.RED), d=new T.Color(C.DK);
+    for(let i=0;i<p.count;i+=3){ const cy=(p.getY(i)+p.getY(i+1)+p.getY(i+2))/3, ny=Math.abs(nm.getY(i)), c=cy<0.2?b:(ny>0.85&&cy>3)?d:a; for(let k=0;k<3;k++) col.set([c.r,c.g,c.b],(i+k)*3); }
+    hull.setAttribute('color',new T.BufferAttribute(col,3)); P.push(hull); }
+  const S5=(geo,hex)=>P.push(pc(geo,new T.Matrix4(),hex)), box=(w,h,d,x,y,z,hex,rx,ry,rz)=>P.push(pc(new T.BoxGeometry(w,h,d),at(x,y,z,rx||0,ry||0,rz||0),hex));
+  S5(slab(-75,-46,-75,-46,5.4,5.52,8.7,8.7),C.DK);                                          // flight deck
+  S5(slab(-45.2,-28,-45.2,-28,5.6,14.6,9.6,9.0),C.G); [MRCV_B.HAN,MRCV_B.AFT,MRCV_B.MAST,MRCV_B.BRG,MRCV_B.DOME].forEach((b,i)=>S5(blkGeo(b,b.y0,b.y1),i===4?C.G2:C.G));
+  S5(slab(-17,-5,-16,-6,31,31.6,3.2,3.2),C.G2);
+  mrcvPanels((w,h,d,x,y,z,rx,ry,rz)=>box(w,h,d,x,y,z,C.D2,rx,ry,rz));
+  P.push(pc(new T.CylinderGeometry(0.3,0.4,13,6),at(-11,38,0),C.G2)); box(0.25,0.25,6,-11,34,0,C.G2); box(0.2,0.2,3.4,-11,41,0,C.G2);
+  P.push(pc(new T.SphereGeometry(1.4,10,7),at(-11,46.5,0),C.DOME));
+  box(5.6,0.5,18,-77.4,4.6,0,C.D2,0,0,-0.35);                                               // the stern ramp, sloping down into the water
+  box(10,0.2,2.4,-60,5.6,0,C.WH);                                                           // a stripe down the deck
+  return mergeC(P);
+})();
+function mrcvDetail(){
+  const C=MRCV_COL, k=kit(), cw=kit(true), B=MRCV_B, dk=x=>sect(MRCV_ST,x), edge=(x,sd,inn)=>{ const q=dk(x); return [x,q[1],sd*(q[2]-(inn===undefined?0.3:inn))]; };
+  k.P.push(hullHi(MRCV_ST,3,mrcvHalf,{side:C.G,deck:C.DK,boot:C.BOOT,red:C.RED,y0:-0.15,y1:0.75,cap:2.0}));
+  // the flight deck: plating, a landing circle and lines (no letters or numbers), a low net rail along each edge, the stern ramp with its side walls and the winch behind it
+  k.add(slab(-75,-46,-75,-46,5.4,5.52,8.7,8.7),C.D2);
+  k.box(14,0.03,0.24,-60,5.55,0,C.WH); k.box(0.24,0.03,12,-62,5.55,0,C.WH); k.box(2,0.03,2,-60,5.545,0,0x2a3034);
+  { const r=new T.RingGeometry(3.6,3.9,32); r.rotateX(-HALF); k.add(r,C.WH,at(-60,5.56,0)); }
+  [-1,1].forEach(sd=>{ let last=null; for(let x=-74;x<=-46.5;x+=2.7){ const q=dk(x), a=[x,q[1]+0.05,sd*q[2]], b=[x,q[1]+0.9,sd*(q[2]+0.15)]; k.bar(a,b,0.07,C.RAIL); if(last) k.bar(last,b,0.07,C.RAIL); last=b; } });
+  k.box(5.4,0.22,12,-77.6,4.45,0,C.D2,0,0,-0.38);
+  [-1,1].forEach(sd=>{ k.box(5.6,1.0,0.25,-77.6,5.0,sd*6.1,C.G2,0,0,-0.38); k.cyl(0.6,0.7,1.0,-72,5.9,sd*6.4,C.G2); });
+  for(let i=0;i<5;i++) k.box(0.12,0.04,10.6,-75.1-i*1.0,4.2-i*0.4,0,C.G2,0,0,-0.38);
+  // the blocks, each with sloping sides and cut-off corners
+  [B.HAN,B.AFT,B.MAST,B.BRG,B.DOME].forEach((b,i)=>k.blk(b,i===4?C.G2:C.G));
+  // the hangar: a tall door on its aft face in slats, a light bar over it, a rail on the roof, a small door on each side
+  k.box(0.1,7.6,12.6,-46.05,9.4,0,C.G2,0,0,-0.047); for(let y=5.8;y<13;y+=0.7) k.box(0.1,0.09,12.6,-46.12-0.02,y,0,C.D2);
+  k.box(0.14,0.3,9,-45.9,14.2,0,C.D2); k.railTop(B.HAN,[4,5,6,7,0,1],0.25,C.RAIL);
+  [-1,1].forEach(sd=>{ k.door(B.HAN,-36,6.9,sd,C.D2,C.G2); k.louvre(B.HAN,-31,11,sd,2.6,1.6,C.D2,C.G2); k.louvre(B.AFT,-20,11.5,sd,3,1.6,C.D2,C.G2); k.louvre(B.AFT,-8,11.5,sd,2.6,1.6,C.D2,C.G2);
+    k.door(B.AFT,-14,7.0,sd,C.D2,C.G2); k.door(B.BRG,18,8.0,sd,C.D2,C.G2); k.louvre(B.BRG,26,10,sd,2.4,1.4,C.D2,C.G2);
+    k.ladder([-30,5.8,sd*(blkAt(B.HAN,5.8).h+0.1)],[-30,14.6,sd*(blkAt(B.HAN,14.6).h+0.1)],'x',C.RAIL);
+    k.rail([[-27.5,15.6,sd*8.6],[-2,15.6,sd*8.6]],C.RAIL);
+    // a boat on a cradle with its davit, in the waist
+    const bx=6, by=dk(6)[1]+0.5, bz=sd*8.6; k.add(slab(-3.2,3.2,-2.8,3.6,0,0.6,1.0,1.1),0x23272a,at(bx,by,bz)); k.add(slab(-3,3.4,-2.6,2.6,0.6,1.4,0.95,0.14),0x76827a,at(bx,by,bz));
+    k.bar([bx-2.8,by-0.5,sd*9.6],[bx-2.8,by+3.8,sd*9.6],0.24,C.G2); k.bar([bx-2.8,by+3.8,sd*9.6],[bx,by+4.1,sd*8.7],0.2,C.G2);
+  });
+  // the bridge: a band of windows round the front and a railed roof, with the dome on its pedestal above
+  { const A=blkAt(B.BRG,11.8); k.add(slab(12.5,29.2,13,27.6,11.0,12.6,A.h+0.12,A.h-0.9),C.GLASS); k.mull(B.BRG,11.0,12.6,1.3,C.G,12.5); }
+  k.railTop(B.BRG,[2,3,4,5],0.3,C.RAIL);
+  // the mast: its flat panels, a platform, then a slim pole with yards and lamps under a small dome
+  mrcvPanels((w,h,d,x,y,z,rx,ry,rz)=>k.box(w,h,d,x,y,z,C.D2,rx,ry,rz));
+  { const A=blkAt(B.MAST,19), D=blkAt(B.MAST,22.5); k.box(0.1,0.35,4.8,A.x1+0.06,19,0,C.D2); k.box(0.1,0.35,4.8,A.x0-0.06,19,0,C.D2); k.box(0.1,0.35,4.8,D.x1+0.06,22.5,0,C.D2); k.box(0.1,0.35,4.8,D.x0-0.06,22.5,0,C.D2); }
+  k.add(slab(-17,-5,-16,-6,31,31.6,3.2,3.2),C.G2); k.cyl(0.3,0.4,13,-11,38,0,C.G2); k.box(0.25,0.25,6,-11,34,0,C.G2,0,0,0); k.box(0.2,0.2,3.4,-11,41,0,C.G2); k.ball(1.4,-11,46.5,0,C.DOME);
+  [[-15,31.6,0],[-7,31.6,0]].forEach(q=>k.ball(0.35,q[0],q[1]+0.2,q[2],0xd9d6c2));
+  // the dome on the bridge roof, whips, and the vents on the forecastle
+  k.cyl(1.2,1.4,1.1,20,18.5,0,C.G2); k.ball(1.9,20,19.6,0,C.DOME);
+  [[8,-8],[8,8],[-24,-9],[-24,9]].forEach(q=>k.cyl(0.07,0.07,7,q[0],q[0]>0?18.4:19.1,q[1],C.G2));
+  [-1,1].forEach(sd=>{ k.vent(40,dk(40)[1],sd*3.4,C.G2); k.vent(52,dk(52)[1],sd*1.9,C.G2); k.rail((()=>{ const pts=[]; for(let x=33;x<68;x+=3.3) pts.push(edge(x,sd)); pts.push(edge(69.5,sd,0.1)); return pts; })(),C.RAIL);
+    [-60,-10,45].forEach(x=>{ const q=dk(x); k.bollard(x,q[1],sd*(q[2]-0.95),C.G2); }); });
+  k.box(2.6,0.5,2.2,62,dk(62)[1]+0.25,0,C.G2); k.bar([69.4,dk(69.4)[1],0],[69.4,dk(69.4)[1]+3.4,0],0.07,C.RAIL);
+  figure(cw,-50,5.5,3.4,0xc9a23a,0xe8e6dc); figure(cw,-56,5.5,-4.2,0x2b3a52,0x1f2733); figure(cw,24,14.6,5,0x2b3a52,0xe8e6dc); figure(cw,10,dk(10)[1],-5.5,0x2b3a52,0x1f2733);
+  return {hi:mergeC(k.P),bars:k.B,crew:mergeC(cw.P)};
+}
+// the 16 m surface drone: a small, uncrewed boat with a low cabin, a sensor mast and a folded antenna. [x, deck y, deck half-width, keel y]
+const DRONE_ST=[[-8,1.0,1.7,-0.6],[-6,1.1,2.1,-1.0],[2,1.2,2.2,-1.1],[6,1.4,1.3,-0.7],[8.2,1.7,0.2,0.6]];
+function boatHull(ST,hex,red,deck,capY){
+  const rings=ST.map(q=>[[q[2],q[1]],[q[2]*0.94,0.3],[q[2]*0.62,q[3]*0.7],[0,q[3]],[-q[2]*0.62,q[3]*0.7],[-q[2]*0.94,0.3],[-q[2],q[1]]].map(v=>new T.Vector3(q[0],v[1],v[0])));
+  rings.unshift(rings[0].map(v=>new T.Vector3(v.x,capY,0)));
+  const hull=loft(rings,true).toNonIndexed(); hull.computeVertexNormals();
+  const q=hull.attributes.position, nm=hull.attributes.normal, col=new Float32Array(q.count*3), a=new T.Color(hex), b=new T.Color(red), d=new T.Color(deck);
+  for(let i=0;i<q.count;i+=3){ const cy=(q.getY(i)+q.getY(i+1)+q.getY(i+2))/3, c=cy<0.1?b:(Math.abs(nm.getY(i))>0.85&&cy>0.6)?d:a; for(let k=0;k<3;k++) col.set([c.r,c.g,c.b],(i+k)*3); }
+  hull.setAttribute('color',new T.BufferAttribute(col,3)); return hull;
+}
+const SDRONE_COL={G:0x8f9aa0,G2:0x79848b,DK:0x4a5256,RED:0x5a3a36,GLASS:0x1d2830,WH:0xd5dad6};
+const SDRONE_GEO=(function(){
+  const C=SDRONE_COL, P=[boatHull(DRONE_ST,C.G,C.RED,C.DK,0.7)], box=(w,h,d,x,y,z,hex)=>P.push(pc(new T.BoxGeometry(w,h,d),at(x,y,z),hex));
+  P.push(pc(slab(-3.2,2.4,-2.4,1.2,1.2,2.6,1.5,1.1),new T.Matrix4(),C.G));                // the low cabin
+  box(0.1,0.8,1.6,1.3,2.0,0,C.GLASS); P.push(pc(new T.CylinderGeometry(0.07,0.1,4,6),at(-0.4,4.5,0),C.G2)); box(1.4,0.1,0.1,-0.4,6.2,0,C.G2);
+  return mergeC(P);
+})();
+function sdroneDetail(){
+  const C=SDRONE_COL, k=kit(), dk=x=>sect(DRONE_ST,x);
+  k.P.push(boatHull(DRONE_ST,C.G,C.RED,C.DK,0.7));
+  k.add(slab(-3.2,2.4,-2.4,1.2,1.2,2.6,1.5,1.1),C.G); k.add(slab(-2.6,1.9,-2.1,1.1,2.6,2.75,1.0,0.8),C.G2);
+  k.box(0.1,0.8,1.6,1.3,2.0,0,C.GLASS); k.box(0.1,0.7,0.5,1.35,2.0,0.95,C.GLASS); k.box(0.1,0.7,0.5,1.35,2.0,-0.95,C.GLASS);
+  k.cyl(0.07,0.1,4,-0.4,4.7,0,C.G2); k.box(1.4,0.1,0.1,-0.4,6.2,0,C.G2); k.box(0.9,0.1,0.1,-0.4,5.5,0,C.G2); k.ball(0.22,-0.4,6.7,0,0xc9d1d4);
+  k.box(0.5,0.5,0.6,-2.5,2.95,0.9,C.G2); k.cyl(0.18,0.18,0.5,-1.8,2.95,-0.9,C.G2);                // a sensor pod and a hatch
+  [-1,1].forEach(sd=>{ let last=null; for(let x=-7;x<=5.1;x+=1.8){ const q=dk(x), a=[x,q[1]+0.02,sd*(q[2]-0.12)], b=[x,q[1]+0.55,sd*(q[2]-0.12)]; k.bar(a,b,0.05,0x8c979d); if(last) k.bar([last[0],last[1],last[2]],b,0.05,0x8c979d); last=b; } });
+  k.box(1.4,0.3,3.4,-7.3,0.9,0,C.G2); k.cyl(0.35,0.35,0.5,-8.2,1.1,0,0x2a3034,0,0,HALF);       // the towed-array reel on the stern
+  return {hi:mergeC(k.P),bars:k.B,crew:null};
+}
+// The small air drone: a vertical take-off machine about 3 m across, a slim body on four short arms, a ducted fan at the end of each and a sensor ball underneath. No weapon of any kind.
+// lo is the body with a flat dark disc for each fan; hi adds the duct rings, the landing legs, the sensor turret and the aerials. Its blades are separate, and spin.
+const ADRONE=(function(){
+  const G=0x8f9aa0, G2=0x79848b, DK=0x2f3539, DOME=0xc9d1d4, FAN=[[0.95,1.1],[0.95,-1.1],[-0.95,1.1],[-0.95,-1.1]];
+  const body=k=>{ k.box(2.3,0.4,0.66,0,0,0,G); k.box(0.8,0.28,0.54,1.3,-0.05,0,G2); k.box(0.9,0.1,0.46,-0.9,0.26,0,DK);
+    FAN.forEach(f=>{ k.bar([f[0]*0.4,0,f[1]*0.3],[f[0],0.08,f[1]*0.9],0.11,G2); k.cyl(0.14,0.14,0.34,f[0],0.04,f[1],DK); }); };
+  const lo=kit(true); body(lo); FAN.forEach(f=>{ const d=new T.CircleGeometry(0.62,12); d.rotateX(-HALF); lo.add(d,DK,at(f[0],0.26,f[1])); });
+  const hi=kit(true); body(hi);
+  FAN.forEach(f=>{ const r=new T.TorusGeometry(0.64,0.07,5,14); r.rotateX(HALF); hi.add(r,G2,at(f[0],0.2,f[1])); });
+  [[0.6,0.5],[0.6,-0.5],[-0.6,0.5],[-0.6,-0.5]].forEach(q=>{ hi.bar([q[0],-0.15,q[1]],[q[0]+(q[0]>0?0.18:-0.18),-0.62,q[1]*1.5],0.07,G2); });
+  hi.bar([0.3,-0.55,-0.95],[0.3,-0.55,0.95],0.07,G2); hi.bar([-0.7,-0.55,-0.95],[-0.7,-0.55,0.95],0.07,G2);
+  hi.ball(0.28,1.0,-0.33,0,DOME); hi.cyl(0.1,0.12,0.12,1.0,-0.2,0,DK); hi.bar([-1.1,0.3,0],[-1.5,0.9,0],0.04,G2); hi.bar([0.2,0.2,0],[0.2,0.75,0],0.03,G2);
+  const blade=kit(true); blade.box(1.14,0.02,0.1,0,0,0,DK); blade.box(0.1,0.02,1.14,0,0,0,DK);
+  return {lo:mergeC(lo.P),hi:mergeC(hi.P),blade:mergeC(blade.P),fans:FAN};
+})();
+const ADRONE_DISC=new T.CircleGeometry(0.66,14);
+function makeAirDrone(){
+  const o=new T.Group(); o.rotation.order='YZX'; scene.add(o);
+  const lo=new T.Mesh(ADRONE.lo,huntMat), hi=new T.Group(); hi.visible=false; hi.add(new T.Mesh(ADRONE.hi,huntMat)); o.add(lo,hi);
+  const dm=new T.MeshBasicMaterial({map:DISC_TEX,transparent:true,opacity:0.55,depthWrite:false,side:T.DoubleSide,clippingPlanes:[huntClip]}), blades=[];
+  ADRONE.fans.forEach(f=>{ const b=new T.Mesh(ADRONE.blade,huntMat); b.position.set(f[0],0.26,f[1]); hi.add(b); blades.push(b);
+    const d=new T.Mesh(ADRONE_DISC,dm); d.rotation.x=-HALF; d.position.set(f[0],0.3,f[1]); d.scale.setScalar(1.03); d.renderOrder=6; o.add(d); });
+  return {o:o,lo:lo,hi:hi,blades:blades,disc:{material:dm},px:0,air:true};
+}
 const SHIPDET={};
 function shipDetail(kind){
   if(!SHIPDET[kind]){
-    const d=kind==='frigate'?frigateDetail():kind==='cargo'?cargoDetail():kind==='merchant'?merchantDetail(true):null;
-    const lo=kind==='frigate'?HG.frig:kind==='cargo'?CARGO_GEO:kind==='merchant'?merchantDetail(false).hi:kind==='fishing'?FISH_GEO:HULK_GEO;
-    const M=topMap([[d&&d.hi||lo,null]],kind==='fishing'?128:512,kind==='cargo'?128:64), S=sideTexture(kind,M);
+    const d=kind==='frigate'?frigateDetail():kind==='mrcv'?mrcvDetail():kind==='sdrone'?sdroneDetail():kind==='cargo'?cargoDetail():kind==='merchant'?merchantDetail(true):null;
+    const lo=kind==='frigate'?HG.frig:kind==='mrcv'?MRCV_GEO:kind==='sdrone'?SDRONE_GEO:kind==='cargo'?CARGO_GEO:kind==='merchant'?merchantDetail(false).hi:kind==='fishing'?FISH_GEO:HULK_GEO;
+    const M=topMap([[d&&d.hi||lo,null]],kind==='fishing'||kind==='sdrone'?128:512,kind==='cargo'?128:kind==='mrcv'?96:64), S=sideTexture(kind,M);
     if(!LITE) bakeShade(M,SUN_DIR.x,SUN_DIR.y,SUN_DIR.z);
     // two paints that differ only in whether the cast shade counts, so that handing it to another ship needs no new shader
     const u=k=>({uTop:{value:M.tex},uTopBox:{value:M.box},uTopY:{value:M.y},uSide:{value:S.tex},uSideBox:{value:S.box},uShd:{value:M.shadeTex},uShdK:{value:k}}), full=LITE?{TOPMAP:1,SIDETEX:1}:{TOPMAP:1,SIDETEX:1,SHADOW:1};
@@ -4650,7 +4782,8 @@ function shipDetail(kind){
 }
 // where the bow wave, the wake and the smoke start on each kind of ship, and how long it is
 const SHIP_SHAPE={frigate:{bow:50,stern:-57,beam:5,sx:-24.5,sy:17.5,len:115},hulk:{bow:38,stern:-40,beam:5,sx:-4,sy:6,len:84},cargo:{bow:60,stern:-66,beam:8,sx:-53.5,sy:23.5,len:133},
-  merchant:{bow:48,stern:-52,beam:7,sx:-46,sy:20.5,len:106},fishing:{bow:12,stern:-12,beam:2.6,sx:3,sy:6,len:26}};
+  merchant:{bow:48,stern:-52,beam:7,sx:-46,sy:20.5,len:106},fishing:{bow:12,stern:-12,beam:2.6,sx:3,sy:6,len:26},
+  mrcv:{bow:71,stern:-75,beam:9,sx:-30,sy:22,len:150},sdrone:{bow:8,stern:-8,beam:1.8,sx:-3,sy:3,len:16}};
 function makeShip(kind){
   if(kind==='submarine') return makeSub();
   if(!SHIP_SHAPE[kind]) kind='frigate';
@@ -4661,7 +4794,7 @@ function makeShip(kind){
     if(d.crew){ crew=new T.Mesh(d.crew,shipMat); hi.add(crew); }
   }
   o.rotation.order='YXZ'; scene.add(o);
-  return Object.assign({o:o,lo:lo,hi:hi,crew:crew,det:d,k:0,outT:0,px:0,hp0:-1,tr:[],side:Math.random()<0.5?-1:1},SHIP_SHAPE[kind]);
+  return Object.assign({kind:kind,o:o,lo:lo,hi:hi,crew:crew,det:d,k:0,outT:0,px:0,hp0:-1,tr:[],side:Math.random()<0.5?-1:1},SHIP_SHAPE[kind]);
 }
 // the frigate's helicopter, nose at +x, the main rotor over x=0, wheels on y=0. Its size is a game value, drawn to fit the flight deck.
 function discTexture(){
@@ -5129,6 +5262,7 @@ function snap(){
   const st=G.st, p=st.player, e=new Map();
   for(const s of st.ships) e.set(s.id,{x:s.x,z:s.z,y:s.kind==='submarine'?-s.depth:0,h:s.h});
   for(const h of st.helos) e.set(h.id,{x:h.x,z:h.z,y:h.alt,h:h.h});
+  if(st.drones) for(const d of st.drones) e.set(d.id,{x:d.x,z:d.z,y:d.kind==='adrone'?d.alt:0,h:d.h});
   for(const t of st.torps) e.set(t.id,{x:t.x,z:t.z,y:t.phase==='chute'?t.alt:-t.depth,h:t.h});
   for(const b of st.bios) e.set(b.id,{x:b.x,z:b.z,y:-b.depth,h:b.h});
   for(const m of st.missiles) e.set(m.id,{x:m.x,z:m.z,y:m.alt,h:m.h});
@@ -5296,7 +5430,7 @@ function syncLife(dt,k,under,cx,cy,cz){
 }
 
 /* ---------- drawing the simulation's ships, helicopters and torpedoes ---------- */
-const SHIPS=new Map(), HELOS=new Map(), TORPS=new Map(); let frameNo=0;
+const SHIPS=new Map(), HELOS=new Map(), DRONES=new Map(), TORPS=new Map(); let frameNo=0;
 /* ---------- Stage J: the anti-ship missile, the ship's fire at it and the chaff, in the picture (an original generic look; every size is a game value) ---------- */
 const MSL_GEO=(function(){
   const parts=[tf(new T.CylinderGeometry(0.2,0.2,4.2,10),at(0,0,0,0,0,HALF))];
@@ -5469,6 +5603,19 @@ function syncEntities(dt,k){
         f.scale.setScalar(13+fl*(2.6*Math.sin(RS.t*11+s.id)+1.6*Math.sin(RS.t*23.7+s.id*2))); f.material.opacity=0.8+fl*0.15*Math.sin(RS.t*17+s.id); }
     }
   }
+  // the surface drones: small boats, drawn as ships are (near and distant model, a wake), with no list or fire as a drone is never left burning
+  for(const d of st.drones||[]){
+    if(d.kind!=='sdrone') continue;
+    let v=DRONES.get(d.id); if(!v){ v=makeShip('sdrone'); DRONES.set(d.id,v); }
+    v.seen=frameNo;
+    if(!pose(d.id,k)) continue;
+    const x=_p.x-RS.ox, z=_p.z-RS.oz, c=Math.cos(_p.h), sn=Math.sin(_p.h), camD=Math.hypot(x-cx,z-cz);
+    v.o.visible=G.running;
+    if(v.hi){ v.px=v.len*lodK/Math.max(1,Math.hypot(x-cx,z-cz,camera.position.y-waterY)); const hi=v.px>(v.hi.visible?50:70); v.hi.visible=hi; v.lo.visible=!hi; }      // a small boat only shows its detail close up
+    v.o.position.set(x,waterY+0.1*Math.sin(RS.t*0.9+d.id),z);
+    v.o.rotation.set(0.02*Math.sin(RS.t*0.7+d.id),_p.h,0.012*Math.sin(RS.t*0.5+d.id*2));
+    if(G.running&&wk<WK_SHIPS&&camD<1500) wakeShip(wk++,v,_p.x,_p.z,c,sn,d.speed,st.t,1);
+  }
   castShade(castV);
   SHIPS.forEach((v,id)=>{ if(v.seen!==frameNo){ dropView(v); SHIPS.delete(id); } });   // a ship that has left the patrol area leaves the picture too
   wakesEnd(wk,under); for(;fi<FIRES.length;fi++) FIRES[fi].visible=false;
@@ -5489,6 +5636,18 @@ function syncEntities(dt,k){
     if(G.running&&air&&_p.y<45&&Math.hypot(x,z)<700){ n=rate(9,22*dt); while(n-->0){ const a=rnd(0,2*PI), r=rnd(4,9); emit(x+Math.cos(a)*r,waterY+0.1,z+Math.sin(a)*r,Math.cos(a)*rnd(2,4),0,Math.sin(a)*rnd(2,4),rnd(1.5,3),0.95,1,1); } }
   }
   HELOS.forEach((v,id)=>{ if(v.seen!==frameNo){ dropView(v); HELOS.delete(id); } });
+  // the air drones: a small machine over the sea; its fans turn, and as they speed up the blades give way to a blur
+  for(const d of st.drones||[]){
+    if(d.kind!=='adrone') continue;
+    let v=DRONES.get(d.id); if(!v){ v=makeAirDrone(); DRONES.set(d.id,v); }
+    v.seen=frameNo;
+    if(!pose(d.id,k)) continue;
+    const x=_p.x-RS.ox, z=_p.z-RS.oz, y=waterY+_p.y+0.25*Math.sin(RS.t*1.3+d.id), camD=Math.hypot(x-cx,z-cz,y-camera.position.y);
+    v.o.visible=G.running; v.o.position.set(x,y,z); v.o.rotation.set(0,_p.h,-clamp(d.speed*0.012,0,0.2));
+    const hi=camD<(v.hi.visible?260:220); v.hi.visible=hi; v.lo.visible=!hi; v.px=Math.round(3*lodK/Math.max(1,camD));
+    v.blades.forEach((b,i)=>{ b.rotation.y+=(i&1?-1:1)*60*dt; });
+  }
+  DRONES.forEach((v,id)=>{ if(v.seen!==frameNo){ dropView(v); DRONES.delete(id); } });
   let nw=0; const live=G.running&&!st.over;
   for(const t of st.torps){
     let v=TORPS.get(t.id); if(!v){ v=makeTorp(t.side); TORPS.set(t.id,v); }
@@ -5585,7 +5744,7 @@ function stepCamera(dt,k){
         else if(b.kind==='dolphin'){ EYE.x=_p.x-5*Math.cos(_p.h); EYE.z=_p.z+5*Math.sin(_p.h); EYE.dy=0.4; }   // the middle of the pod
         else{ const v=LIFE.v.get(b.id), lt=st.t+st.afterT-(1-k)*STEP, px=_p.x, pz=_p.z, ph=_p.h, m=lifeAt(b,0,px,pz,ph,lt,v?v.s:0); EYE.x=m.x; EYE.z=m.z; EYE.dy=EYE.top?0:-m.d;
           if(EYE.top){ const m2=lifeAt(b,1,px,pz,ph,lt,v?v.s:0); EYE.x=(EYE.x+m2.x)/2; EYE.z=(EYE.z+m2.z)/2; } } } }   // up for air: the first two of the pod, seen together
-    else{ const q=st.ships.find(q=>q.id===EYE.id), hl=q?null:st.helos.find(q=>q.id===EYE.id); if((q||hl)&&pose(EYE.id,k)){ found=true; EYE.x=_p.x; EYE.z=_p.z; EYE.h=_p.h; EYE.dy=q?(EYE.sub?_p.y:7):_p.y+1.3; } }
+    else{ const q=st.ships.find(q=>q.id===EYE.id), hl=q?null:st.helos.find(q=>q.id===EYE.id)||(st.drones&&st.drones.find(q=>q.id===EYE.id)); if((q||hl)&&pose(EYE.id,k)){ found=true; EYE.x=_p.x; EYE.z=_p.z; EYE.h=_p.h; EYE.dy=q?(EYE.sub?_p.y:7):_p.y+1.3; } }
     // when its subject is gone the camera waits a moment where it is, then comes home
     if(!found&&!(EYE.hold>0)) EYE.hold=2.5;
     if(EYE.hold>0&&!st.over){ EYE.hold-=dt; if(EYE.hold<=0) eyeSet(0); }
@@ -6258,7 +6417,7 @@ function drawMap(){
   for(const e of st.heard){ const a=st.t-e.t, x=X(e.x), y=Y(e.z), col=e.src==='dip'?'159,216,255':'255,194,71'; newest=e;
     g.fillStyle='rgba('+col+','+(0.75*(1-a/40)).toFixed(2)+')'; g.beginPath(); g.arc(x,y,3,0,TAU); g.fill();
     if(a<6){ g.strokeStyle='rgba('+col+','+(0.6*(1-a/6)).toFixed(2)+')'; g.lineWidth=1.5; g.beginPath(); g.arc(x,y,4+a*7,0,TAU); g.stroke(); } }
-  if(newest&&st.t-newest.t<20){ keep(X(newest.x),Y(newest.z),5); label((newest.src==='dip'?'dipping sonar':'frigate')+' pinged here',X(newest.x)+9,Y(newest.z)+13,newest.src==='dip'?'#9fd8ff':'#ffc247','left',4,true); }
+  if(newest&&st.t-newest.t<20){ keep(X(newest.x),Y(newest.z),5); label((newest.src==='dip'?'dipping sonar':newest.src==='drone'?'drone':'frigate')+' pinged here',X(newest.x)+9,Y(newest.z)+13,newest.src==='dip'?'#9fd8ff':'#ffc247','left',4,true); }
   // sonar tracks: every bearing heard is a line from where the boat was then; where the lines cross is where the contact probably is
   // Sea life is plotted the same way. Until it is classified it is drawn exactly as an unknown ship is; after that it has a colour and a marker of its own.
   TB.hits.length=0;
@@ -6497,7 +6656,7 @@ const COACH={
 const OPENING={firstblood:'The frigate is somewhere to the north. Close in quietly and listen.',gate:'The exit zone is to the north, past the line the frigate patrols. Open the map to plan the crossing.',
   hunted:'They have you. Dive below the layer, turn away and open the range.',strait:'The high-value ship is coming down its route. Open the map, then close in below the layer.',patrol:'A frigate is on its way to your position. Listen for it.'};
 const OPENING_TABLE={gate:'The exit zone is to the north, past the line the frigate patrols. Both are marked on the plot.',strait:'The high-value ship is coming down the route marked on the plot. Close in below the layer.'};   // on the tabletop the map is already open
-const shipName=kind=>kind==='hulk'?'hulk':kind==='cargo'?'high-value ship':kind==='merchant'?'merchant ship':kind==='fishing'?'fishing boat':kind==='submarine'?'submarine':'frigate';
+const shipName=kind=>kind==='hulk'?'hulk':kind==='mrcv'?'Victory-class combat vessel':kind==='cargo'?'high-value ship':kind==='merchant'?'merchant ship':kind==='fishing'?'fishing boat':kind==='submarine'?'submarine':'frigate';
 // a ship as the captain knows it: by its class once sonar or the periscope has classified it, otherwise only as a ship
 function knownShip(id,neutral){ const c=G.st.contacts.find(q=>q.id===id), k=trackOf(id), cls=(c&&c.cls)||(k&&k.cls); return cls&&cls!=='bio'?(NEUTRAL[cls]?'a neutral ':'the ')+shipName(cls):'a ship you have not identified'; }
 function onEvent(e){
@@ -6536,9 +6695,9 @@ function onEvent(e){
     case 'ping':
       if(e.src==='own'){ pingRing(e.x,e.z,p.depth,260,2.8,0x9ff5d0,0); pingRing(e.x,e.z,p.depth,260,2.8,0x9ff5d0,0.35); sfxPing(); say('Active ping sent: a range on every echo. Everyone heard that.',1,4); }
       else{
-        const ship=e.src==='ship'; pingRing(e.x,e.z,ship?3:GV.helo.dip,ship?220:140,2.6,0xffd38a,0);
+        const drone=e.src==='drone', ship=e.src==='ship'||drone; pingRing(e.x,e.z,ship?3:GV.helo.dip,drone?120:ship?220:140,2.6,0xffd38a,0);
         if(e.d<2500) sfxTone(ship?760:1420,1.1,0.16*clamp(1-e.d/2500,0.06,1));
-        if(e.d<2500&&st.t-pingSayT>25){ pingSayT=st.t; say('Active sonar from the '+(ship?'frigate':'helicopter')+', bearing '+brgText(e.x,e.z)+'.',1,3.5); }
+        if(e.d<2500&&st.t-pingSayT>25){ pingSayT=st.t; say('Active sonar from the '+(drone?'drone':ship?'frigate':'helicopter')+', bearing '+brgText(e.x,e.z)+'.',1,3.5); }
       }
       break;
     case 'hit': { const v=SHIPS.get(e.ship); if(v) v.k=1;
@@ -6605,7 +6764,7 @@ function onEvent(e){
       else{ if(G.mastUp){ G.mastUp=false; input.mast=false; if(G.scope) setScope(false); else wideView(); say('Too deep: the mast is down.',1,3); } else say('Mast down.',0,2); }
       break;
     case 'sighted': say((e.kind==='hulk'?'Target hulk':(CLS[e.kind]||'Ship')+(NEUTRAL[e.kind]?' (neutral)':''))+' in sight, bearing '+brgText(e.x,e.z)+'.',0,4); break;
-    case 'mastSeen': mastSayT=st.t; sfxTone(620,0.5,0.14); say('Your mast has been seen by the '+(e.by==='helo'?'helicopter':'frigate')+'! Lower it and go deep.',2,5); break;
+    case 'mastSeen': mastSayT=st.t; sfxTone(620,0.5,0.14); say('Your mast has been seen by the '+(e.by==='helo'?'helicopter':e.by==='drone'?'drone':'frigate')+'! Lower it and go deep.',2,5); break;
     case 'buoy': if(d<1500) splash(x,z,26,3.5,0.7); if(e.known&&st.t-buoySayT>30){ buoySayT=st.t; say('Sonobuoy in the water, bearing '+brgText(e.x,e.z)+'. Stay quiet near it.',1,4); } break;
     case 'coach': sfxTone(880,0.25,0.1); say(COACH[e.key]?COACH[e.key]():'',1,12); layout(); break;
     case 'torpEnd': if(e.quiet) break; say(e.side===1?'The enemy torpedo has run out of fuel.':'Your torpedo ran out of fuel without a hit.',e.side===1?1:0,4); break;
@@ -6684,7 +6843,7 @@ function newGame(seed){
   SA=SB=snap(); CLK.acc=0; G.sel=0; G.confirmT=0; setWarp(1,true); eyeSet(0); G.overT=-1; G.jump=true; G.drift=0; subK=0; SHAKE=0; pingSayT=-99; buoySayT=-99; mastSayT=-99; layerSaid=false; shrimpOn=false; shrimpSayT=-99;
   G.map=G.scope=G.mastUp=false; mapC.hidden=mapbarEl.hidden=scopeEl.hidden=true; sub.visible=true; MAP.trail.length=0; MAP.lastT=-9; MAP.span=4000; MAP.panX=MAP.panZ=0; MAP.manual=false; MAP.wf.length=0; MAP.wfT=-9; MAP.datums.length=0; mQuiet=false; hold.wl=hold.wr=false; wideView();
   // clear the old picture
-  [SHIPS,HELOS,TORPS].forEach(m=>{ m.forEach(dropView); m.clear(); }); clearMissileFx();
+  [SHIPS,HELOS,DRONES,TORPS].forEach(m=>{ m.forEach(dropView); m.clear(); }); clearMissileFx();
   [DECV,SONOV].forEach(m=>{ m.forEach(v=>{ scene.remove(v.o); if(v.low) scene.remove(v.low); }); m.clear(); });
   LIFE.v.clear(); LIFE.t0=NaN; LIFE.spouts=LIFE.splashes=0;
   fxLife.fill(0); DROPS.clear(); MIST.clear(); plLife.fill(0); smLife.fill(0); smK.fill(0); wkK.fill(0); wkUsed=0; wakes.visible=false; FIRES.forEach(f=>{ f.visible=false; });
@@ -6975,13 +7134,15 @@ if(TEST){
     get saved(){ return {stars:G.stars,hints:G.hints,patrol:G.patrolBest,best:G.best,storage:G.storage,mission:G.mission}; }, refreshTitle:refreshTitle,
     get fxJ(){ return {missiles:MSLS.size,flames:Array.from(MSLS.values()).filter(v=>v.fl.visible).length,capsules:Array.from(MSLS.values()).filter(v=>v.c.visible).length,bodies:Array.from(MSLS.values()).filter(v=>v.o.visible).length,spent:SPENT.filter(c=>c.t>=0).length,column:lsOn>0?lsLife.reduce((a,l)=>a+(l>0),0):0,shots:JFX.shots,tracers:JFX.tracers,clouds:JFX.clouds,flashes:JFX.flashes,datums:MAP.datums.length}; }, setWeapon:setWeapon, setAttack:setAttack, setRoute:setRoute, flash:flash,
     get fxLive(){ let n=0; for(let i=0;i<FXN;i++) if(fxLife[i]>0) n++; return n; },
-    get drawn3(){ return {ships:SHIPS.size,helos:HELOS.size,buoys:SONOV.size}; },
+    get drawn3(){ return {ships:SHIPS.size,helos:HELOS.size,buoys:SONOV.size,drones:DRONES.size}; },
     // sea life in the picture: each pod with how far it is from the camera and how it is drawn ('hi', 'lo' or not at all), and how many of each shape are drawn
     get life(){ return {pods:G.st.bios.map(b=>{ const v=LIFE.v.get(b.id); return {id:b.id,kind:b.kind,n:b.n,d:v?Math.round(v.d):-1,lod:v?v.lod:'',known:b.known,depth:+b.depth.toFixed(1),scared:b.scareT>0,blows:b.blows}; }),
       whales:LIFE.whale.count,tails:LIFE.tail.count,whalesLo:LIFE.whaleLo.count,dolphins:LIFE.dolphin.count,dolphinsLo:LIFE.dolphinLo.count,fish:LIFE.fish.count,fishMax:FISH_N,spouts:LIFE.spouts,splashes:LIFE.splashes,drops:DROPS.live+MIST.live,
       tris:{whale:(WHALE_GEO.attributes.position.count+WHALE_TAIL_GEO.attributes.position.count)/3,whaleLo:WHALE_LO_GEO.attributes.position.count/3,dolphin:DOLPHIN_GEO.attributes.position.count/3,dolphinLo:DOLPHIN_LO_GEO.attributes.position.count/3}}; },
     lifeAt(id,i){ const b=G.st.bios.find(q=>q.id===id); if(!b) return null; const v=LIFE.v.get(id), m=lifeAt(b,i||0,b.x,b.z,b.h,G.st.t+G.st.afterT,v?v.s:0); return {x:m.x,z:m.z,d:m.d,h:m.h,p:m.p,g:m.g}; },
-    get lod(){ return Array.from(SHIPS,q=>({id:q[0],detail:!!(q[1].hi&&q[1].hi.visible),px:Math.round(q[1].px),crew:!!(q[1].crew&&q[1].crew.visible),sub:!!q[1].sub,y:+q[1].o.position.y.toFixed(1)})); },
+    // the drones as drawn: kind, whether the near model shows, its size on the screen and where it stands
+    get drones(){ return Array.from(DRONES,q=>({id:q[0],kind:q[1].air?'adrone':q[1].kind,detail:!!(q[1].hi&&q[1].hi.visible),px:Math.round(q[1].px),y:+q[1].o.position.y.toFixed(1),shown:q[1].o.visible})); },
+    get lod(){ return Array.from(SHIPS,q=>({id:q[0],kind:q[1].kind,detail:!!(q[1].hi&&q[1].hi.visible),px:Math.round(q[1].px),crew:!!(q[1].crew&&q[1].crew.visible),sub:!!q[1].sub,y:+q[1].o.position.y.toFixed(1)})); },
     // where things are on the screen, for the layout checks: the boat's box, and each sonobuoy
     get boatBox(){ const b=new T.Box3().setFromObject(sub), v=new T.Vector3(); let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
       for(let i=0;i<8;i++){ v.set(i&1?b.max.x:b.min.x,i&2?b.max.y:b.min.y,i&4?b.max.z:b.min.z).project(camera); const x=(v.x+1)/2*W, y=(1-v.y)/2*H; x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); }
