@@ -684,6 +684,14 @@ async function perf() {
     const arc = await fpsLive(4), arcN = await ev('({archer:__G.lod.filter(q=>q.sub&&q.detail).length,over:__G.sim.state.over})');
     console.log('     ' + name + ' the Archer close up under water, game running: ' + JSON.stringify(arc) + ' ' + JSON.stringify(arcN) + ' ' + JSON.stringify(await ev('__G.drawn')));
     note(arc.fps >= 30 && arcN.archer === 1, name + ': the Archer close up in full detail draws at 30 frames a second or better', arc);
+    // the MRCV (the Convoy plan, PR 2) with its three surface and two air drones close to the camera in full detail, wakes on, the game running
+    await ev('__G.start(7,"duel"); (function(){ const G=__G, st=G.sim.state, p=st.player, api=G.sim.api; for(const s of st.ships) if(s.kind==="submarine"){ s.x=p.x+40000; s.z=p.z; } api.friend();'
+      + ' const m=api.addShip({kind:"mrcv",convoy:true,x:p.x,z:p.z-200,h:p.h,wp:[{x:p.x+20000,z:p.z}]}), dr=api.addDrones(m); dr.forEach((d,i)=>{ d.x=m.x+Math.cos(p.h)*(60+30*i); d.z=m.z-Math.sin(p.h)*(60+30*i)+(i%2?40:-40); if(d.kind==="adrone") d.alt=30; });'
+      + ' G.input.throttle=0; G.input.depthCmd=9; G.stepFrames(3); G.eyeSet(2,m.id); G.eye.az=1.0; G.eye.el=0.2; G.eye.r=150; })(); 1');
+    const cv = await fpsLive(4), cvN = await ev('({mrcv:__G.lod.filter(q=>q.kind==="mrcv"&&q.detail).length,drones:__G.drones.length,near:__G.drones.filter(q=>q.detail).length,over:__G.sim.state.over})'), cvMs = await ev('__G.bench(150)');
+    console.log('     ' + name + ' the MRCV and its drones close up, game running: ' + JSON.stringify(cv) + ' ' + JSON.stringify(cvN) + ' ' + cvMs + ' ms a frame (bare) ' + JSON.stringify(await ev('__G.drawn')));
+    note(cv.fps >= 30 && cvN.mrcv === 1 && cvN.drones === 5 && cvMs < 16, name + ': the MRCV and its five drones close up in full detail draw at 30 frames a second or better, and a bare frame takes under 16 ms', { cv, cvN, cvMs });
+    await ev('__G.eyeSet(0); 1');
   }
   // the phone tabletop: the plot drawn every frame with the small 3D window on, at one and at two device pixels per CSS pixel (the game never draws finer than two)
   for (const [w, h, dsf] of [[844, 390, 1], [932, 430, 1], [844, 390, 2], [932, 430, 2]]) {
