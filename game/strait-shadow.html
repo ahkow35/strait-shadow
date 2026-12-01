@@ -3357,7 +3357,7 @@ function createSim(opts){
   // pictures: the picture rules themselves, each told which picture to write and whether it is the shown one. The game reaches them only through step; they are
   // handed out so that a test can run them on a picture that is not the shown one.
   return {step:step,state:st,events:events,api:API,seabed:(x,z)=>bedDepth(st.bed,x,z),shrimp:(x,z)=>shrimpAt(st.bed,x,z),plan:planOut,gate:gateOut,
-    pictures:{detect:detect,activeFix:activeFix,lure:lure,decay:stepEnemy,shipSense:shipSense,dipPing:dipPing}};
+    pictures:{detect:detect,activeFix:activeFix,lure:lure,decay:stepEnemy,shipSense:shipSense,dipPing:dipPing,droneSense:droneSense}};
 }
 // Time compression lives outside the simulation: a frame of real time is simply worth more fixed steps. clock.acc carries what is left over.
 // Returns how many steps to run now. The steps themselves are the same whatever the setting, so the game plays out the same.
