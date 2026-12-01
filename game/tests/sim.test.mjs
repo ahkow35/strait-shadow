@@ -2051,7 +2051,7 @@ if (want('duel')) {
 // Free Patrol may part from the old game at its first Archer wave (the Duel plan, PR 2: that wave is drawn from a fourth random stream the old game does not
 // have); a Free Patrol game is compared up to that wave and stops there, and only there: a Free Patrol game must have run at least 300 s to stop that way.
 if (want('unchanged')) {
-  const BASE = 'main:game/strait-shadow.html', diffs = [], forks = [], held = {}, kinds = { scripted: [1].concat(SEEDS), idle: [1], random: [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012], replay: [3, 17, 29] };
+  const BASE = 'main:game/strait-shadow.html', diffs = [], mixed = [], held = {}, kinds = { scripted: [1].concat(SEEDS), idle: [1], random: [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012], replay: [3, 17, 29] };
   let OLD = null, why = '', sameText = false, games = 0, steps = 0, evs = 0, threats = 0;
   try {
     const om = execFileSync('git', ['show', BASE], { cwd: here, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).match(/<script id="sim">([\s\S]*?)<\/script>/);
@@ -2070,17 +2070,18 @@ if (want('unchanged')) {
   };
   // one game played in both: a is the sim from git and b the one under test, pa and pb their players. It stops at the first difference and says where.
   const pair = (label, a, b, pa, pb, cap) => {
-    const A = a.state, B = b.state; games++;
+    const A = a.state, B = b.state; let seen = false; games++;
     for (let i = 0; i < cap && !A.over && !B.over && B.t < B.timeLimit + 1; i++) {
       a.step(STEP, pa(A)); b.step(STEP, pb(B)); steps++;
       for (let k = 0; k < Math.max(a.events.length, b.events.length); k++) {
         const ea = a.events[k], eb = b.events[k], ta = JSON.stringify(ea), tb = JSON.stringify(eb), threat = !!eb && isThreat(eb, B);
-        if (eb && eb.type === 'wave' && eb.sub && B.mission === 'patrol' && B.t >= 300) { forks.push(label + ' at ' + Math.round(B.t) + ' s'); return; }
         if (ta !== tb || (!!ea && OLD.isThreat(ea, A)) !== threat) { diffs.push(label + ' at tick ' + B.tick + ': event ' + ta + ' became ' + tb + (ta === tb ? ' (it drops time compression in one and not the other)' : '')); return; }
         const key = eb.type + (eb.type === 'homing' ? ' side ' + eb.side : ''); held[key] = (held[key] || 0) + 1; evs++; if (threat) threats++;
       }
       a.events.length = 0; b.events.length = 0;
       if (!alike(A, B) && stateText(A) !== stateText(B)) { diffs.push(label + ' at tick ' + B.tick + ': the state ' + hash(A) + ' became ' + hash(B)); return; }
+      // the case the sides could get wrong: an Archer afloat and a light torpedo of the frigates' side in the water at the same time (that torpedo must never take the Archer)
+      if (!seen && B.ships.some(s => s.kind === 'submarine' && !s.out) && B.torps.some(t => t.side !== 0 && !t.owner)) { seen = true; mixed.push(label + ' at ' + Math.round(B.t) + ' s'); }
     }
     const bad = [], was = (name, x, y) => { if (x !== y) bad.push(name + ' ' + x + ' became ' + y); };
     was('over', A.over, B.over); was('result', A.result, B.result); was('reason', A.reason, B.reason); was('end tick', A.tick, B.tick); was('score', A.score, B.score);
@@ -2102,8 +2103,8 @@ if (want('unchanged')) {
   const per = Object.keys(kinds).map(k => kinds[k].length + ' ' + k).join(', '), n = ids.length * Object.keys(kinds).reduce((q, k) => q + kinds[k].length, 0) + M_GAMES.length;
   check('unchanged', [[!!OLD, OLD ? 'the game file was read from git (' + BASE + '; its sim is ' + (sameText ? 'the same text as the one under test' : 'not the same text as the one under test') + ')' : 'the game file could not be read from git (git show ' + BASE + '), so nothing was compared: ' + why]
   ].concat(!OLD ? [] : [[!diffs.length && games === n && ids.length === Object.keys(OLD.MISSIONS).length, games + ' games (' + ids.length + ' missions: ' + per + ' each; ' + M_GAMES.length + ' missile games), ' + steps + ' steps and ' + evs + ' events (' + threats + ' of them drop time compression)'
-      + (diffs.length ? ' DIFFER in ' + diffs.length + ': ' + diffs.slice(0, 6).join(' | ') : ': result, reason, end tick, score, statistics, every event and the state after every step are the same in both')
-      + '; ' + forks.length + ' Free Patrol game(s) were compared up to their first Archer wave and stopped there' + (forks.length ? ' (' + forks.join(', ') + ')' : '')],
+      + (diffs.length ? ' DIFFER in ' + diffs.length + ': ' + diffs.slice(0, 6).join(' | ') : ': result, reason, end tick, score, statistics, every event and the state after every step are the same in both')],
+    [mixed.length > 0, mixed.length + ' game(s) ran on with an Archer afloat and a light torpedo in the water at the same time' + (mixed.length ? ' (' + mixed.join(', ') + ')' : ': NONE, so the case the sides could get wrong was never compared')],
     [!missing.length, 'the events compared held ' + need.filter(k => held[k]).map(k => held[k] + ' ' + k).join(', ') + (missing.length ? '; MISSING: ' + missing.join(', ') : '')]]));
 }
 // Sides. The rules that ask whose a picture or a weapon is (the Duel plan, PR 1) have no user in any mission yet: every picture is the shown one and every heavy
@@ -2197,6 +2198,31 @@ if (want('sides')) {
   const lost = widow(true), held = widow(false);
   parts.push([lost.wire === false && lost.there && lost.off < V.wire.len && lost.cuts === 0 && !lost.said && lost.runs && held.wire === true && held.there && held.runs,
     'a heavy torpedo whose owning ship is out of action but still there (' + lost.off.toFixed(0) + ' m off, the wire ' + V.wire.len + ' m long) drops its wire on the next step and runs on, with no wire cut reported or counted; with that ship afloat the wire holds']);
+  // A twin world (the Convoy plan, PR 1): Silent Hunt with a frigate on guard and its helicopter put 600 m from the Archer, and the boat 30 km away. In one world
+  // the frigate carries the convoy mark and a picture of its own, so it is a friend and hunts every submarine not on its side; in its twin it carries the same
+  // picture and no mark, so it is the other side's and hunts only the boat, as every frigate does today. The Archer is held still, deaf and 20 m down, so nothing
+  // hangs on what it does (much deeper, a torpedo that splashes right over it loses it as it dives, since Silent Hunt does not give it st.keen). inject: a light torpedo of the frigate's side is put 100 m from the Archer at its depth, pointing at it, and runs 20 s.
+  const twin = (friend, inject) => { const A = V.archer, s0 = MISSIONS.duel.setup, son = A.sonar, ears = A.ears; let f = null;
+    MISSIONS.duel.setup = G => { s0(G); const a = G.st.ships.find(q => q.kind === 'submarine');
+      f = G.addShip({ x: a.x + Math.cos(a.h) * 600, z: a.z - Math.sin(a.h) * 600, h: a.h, guard: true, wp: [{ x: a.x + 3000, z: a.z }, { x: a.x - 3000, z: a.z }] });
+      if (friend) f.convoy = true; f.pic = { base: 0, level: 0, x: 0, z: 0, err: 0, age: 0, fixAge: 0, cues: 0 }; G.addHelo(f, true); };
+    const g = createSim({ mission: 'duel', seed: 7 }), st = g.state, p = st.player, a = st.ships.find(q => q.kind === 'submarine'), E = st.enemy; MISSIONS.duel.setup = s0;
+    p.x = a.x + 30000; p.z = a.z; a.depth = a.wantD = 20; A.sonar = 0; A.ears = 0;
+    const shown = () => JSON.stringify([E.base, E.level, E.cues, E.x, E.z, E.err, st.stats.firstAlert, st.stats.maxLevel, st.stats.trackedT]), e0 = shown();
+    const r = { max: 0, held: 0, side: 0, dropped: 0, hit: false, alerts: 0, lock: false }, t = inject ? torp(st, { side: friend ? 2 : 1, phase: 'search', depth: a.depth, speed: V.light.speed, life: V.light.life, run: 0 }) : null;
+    if (t) { t.h = a.h; t.x = a.x - Math.cos(a.h) * 100; t.z = a.z + Math.sin(a.h) * 100; }
+    for (let i = 0; i < 30 * (inject ? 20 : 300) && !st.over && !r.hit; i++) { a.speed = 0; a.mode = 'listen'; a.modeT = 1e9; a.wantD = a.depth; g.step(STEP, { throttle: 0, depthCmd: 60 });
+      for (const e of g.events) { if (e.type === 'alert') r.alerts++; if (e.type === 'drop' || e.type === 'shipFire') r.dropped++; if (e.type === 'hit' && e.ship === a.id) r.hit = true; }
+      g.events.length = 0; r.max = Math.max(r.max, f.pic.base); if (f.pic.base >= 3 && Math.hypot(f.pic.x - a.x, f.pic.z - a.z) < 300) r.held += STEP;
+      for (const q of st.torps) if (q.side !== 0 && !q.owner) { r.side = q.side; if (q.lock < 0) r.lock = true; } }
+    A.sonar = son; A.ears = ears; r.same = shown() === e0; r.hp = a.hp + '/' + a.max; return r; };
+  const fr = twin(true), op = twin(false), frT = twin(true, true), opT = twin(false, true);
+  parts.push([fr.max >= 3 && fr.held >= 5 && fr.side === 2 && fr.dropped > 0 && fr.hit && frT.hit && fr.same && frT.same && !fr.alerts && !frT.alerts,
+    'twin worlds, a frigate and its helicopter beside the Archer: as a friend it detects the Archer (its own picture reaches level ' + fr.max + ' and holds it within 300 m of the Archer for ' + fr.held.toFixed(0) + ' s), drops ' + fr.dropped + ' light torpedo(es) of side ' + fr.side + ' and '
+    + (fr.hit ? 'hits it' : 'DOES NOT HIT IT') + '; a friend\'s light torpedo put 100 m from it ' + (frT.hit ? 'hits it' : 'DOES NOT HIT IT') + '; the boat\'s picture and the statistics stay as they were (' + (fr.same && frT.same ? 'unchanged' : 'CHANGED') + ', ' + (fr.alerts + frT.alerts) + ' alerts)']);
+  parts.push([op.max === 0 && !op.dropped && !op.hit && !opT.hit && !opT.lock && opT.hp === '2/2' && op.same && opT.same && !op.alerts && !opT.alerts,
+    'its twin, the same frigate on the other side, hunts only the boat: no picture of the Archer (level ' + op.max + '), nothing dropped (' + op.dropped + '), and a light torpedo of its side put 100 m from the Archer '
+    + (opT.lock || opT.hit ? 'TAKES IT' : 'passes it by') + ' (its hull points ' + opT.hp + '); the boat\'s picture stays as it was (' + (op.same && opT.same ? 'unchanged' : 'CHANGED') + ')']);
   check('sides', parts);
 }
 if (mLines.length) { console.log('Missile balance over 200 seeds (the fixed scene of section 5; every layer counted together):'); for (const l of mLines) console.log(l); }
