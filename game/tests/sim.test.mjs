@@ -2450,7 +2450,7 @@ if (want('convoy-rules')) {
       if (inside(st, p)) inSearch = true; if (firstId < 0 && st.friend.identT > 0) firstId = st.t;
       w.sim.step(STEP, inp); w.sim.events.length = 0;
       // a ship's torpedo starts in transit towards its picture; a helicopter's starts on its parachute where it was dropped
-      let att = false; for (const t of st.torps) if (t.side === 2 && !seen.has(t.id)) { seen.add(t.id); if (t.phase === 'transit' ? holds(t.tx, t.tz) : holds(t.x, t.z)) att = true; }
+      let att = false; for (const t of st.torps) if (t.side === 2 && !seen.has(t.id)) { seen.add(t.id); if (t.phase === 'chute' ? holds(t.x, t.z) : holds(t.tx, t.tz)) att = true; }
       for (const h of st.helos) { if (h.task === 'attack' && task.get(h.id) !== 'attack' && holds(h.tx, h.tz)) att = true; task.set(h.id, h.task); }
       if (att) { attacks++; if (firstId >= 0) afterId++; } }
     return { held: held >= 0, inSearch, attacked: attacks > 0, afterId: afterId > 0, ident: firstId >= 0 }; };
