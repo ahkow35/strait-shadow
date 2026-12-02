@@ -2257,11 +2257,24 @@ if (want('friendly')) {
   { const { st, P, L } = R(); P.detect(st.friend, false, 'fix', 0, 0, 100, 0); P.detect(st.friend, false, 'cue', 0, 0, 100, 0); P.lure(st.friend, false, { x: 50, z: 50 });
     const keys = Object.keys(L[0]).sort().join(','); parts.push([keys === 'age,base,cues,err,fixAge,level,x,z', 'a friendly picture says what it is of in no key (' + keys + ')']); }
   // drones
-  const gapRun = (seed) => { const w = world({ seed }), st = w.st; let min = 1e9, worst = 0; const pairs = (m) => { const sd = st.drones.filter(d => d.kind === 'sdrone' && d.ship === m.id); for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) min = Math.min(min, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z)); };
-    idle(w, 30 * 1800, i => { if (i === 30 * 400) st.friend.threatened = true; if (i === 30 * 900) st.friend.threatened = false; if (i === 30 * 1300) st.friend.threatened = true; if (i % 15 === 0) pairs(w.m); });
-    for (const d of st.drones) worst = Math.max(worst, Math.hypot(d.x - w.m.x, d.z - w.m.z)); return { min, worst, route: Math.hypot(w.m.x, w.m.z) }; };
-  const g1 = gapRun(7), g2 = gapRun(8);
-  parts.push([g1.min >= V.drone.gap && g2.min >= V.drone.gap, 'over two 30-minute runs with the MRCV turning and the convoy turned threatened and calm, no two surface drones of one MRCV were ever closer than ' + Math.min(g1.min, g2.min).toFixed(0) + ' m (limit ' + V.drone.gap + ')']);
+  // The route has real turns inside the 30 minutes (the MRCV covers about 9.9 km): east 2.2 km, a quarter turn to the south for 2.2 km, then a half turn back
+  // to the north for 4.2 km. The gap is measured at every step, and the run asserts the turns happened (the way point index and the heading).
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const gapRun = (seed) => { const w0 = world({ seed }); const x0 = w0.m.x, z0 = w0.m.z; w0.m.wp = [{ x: x0 + 2200, z: z0 }, { x: x0 + 2200, z: z0 + 2200 }, { x: x0 + 2200, z: z0 - 2000 }]; w0.m.wi = 0;
+    const w = w0, st = w.st, m = w.m, h0 = m.h; let min = 1e9, turn = 0, maxOff = 0, hp = m.h, wiMax = 0, atTurn = 0, steps = 0;
+    const pairs = () => { const sd = st.drones.filter(d => d.kind === 'sdrone' && d.ship === m.id); for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) min = Math.min(min, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z)); };
+    idle(w, 30 * 1800, i => { if (i === 30 * 400) st.friend.threatened = true; if (i === 30 * 900) st.friend.threatened = false; if (i === 30 * 1300) st.friend.threatened = true;
+      if (i > 0) { turn += Math.abs(wrap(m.h - hp)); maxOff = Math.max(maxOff, Math.abs(wrap(m.h - h0))); if (m.wi >= 1 && !atTurn) atTurn = i; } hp = m.h; wiMax = Math.max(wiMax, m.wi); pairs(); steps++; });
+    return { min, turn, maxOff, wi: m.wi, wiMax, hEnd: wrap(m.h - h0), steps }; };
+  const g1 = gapRun(7), g2 = gapRun(8), turned = g => g.wiMax === 2 && g.turn > 4.3 && g.maxOff > 1.4;
+  parts.push([turned(g1) && turned(g2), 'the MRCV really turned in both 30-minute runs (way point ' + g1.wiMax + ' and ' + g2.wiMax + ' of 2 reached; the heading turned ' + (g1.turn * 57.3).toFixed(0) + ' and ' + (g2.turn * 57.3).toFixed(0) + ' degrees in all, up to ' + (g1.maxOff * 57.3).toFixed(0) + ' and ' + (g2.maxOff * 57.3).toFixed(0) + ' degrees off its first heading)']);
+  parts.push([g1.steps === 54000 && g2.steps === 54000 && g1.min >= V.drone.gap && g2.min >= V.drone.gap, 'measured at all ' + g1.steps + ' steps of each of two 30-minute runs (the convoy turned threatened, calm, threatened), no two surface drones of one MRCV were closer than ' + Math.min(g1.min, g2.min).toFixed(0) + ' m (limit ' + V.drone.gap + ')']);
+  // the correction itself: three surface drones of one MRCV put within about 100 m of each other, one step, then every pair is at least the gap apart
+  { const w = world(), st = w.st, sd = st.drones.filter(d => d.kind === 'sdrone' && d.ship === w.m.id), bx = w.m.x + 2000, bz = w.m.z + 500;
+    sd.forEach((d, i) => { d.x = bx + i * 40; d.z = bz + (i % 2) * 70; d.speed = 0; });
+    let before = 1e9; for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) before = Math.min(before, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z));
+    idle(w, 1); let after = 1e9; for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) after = Math.min(after, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z));
+    parts.push([sd.length === 3 && before < 100 && after >= V.drone.gap, 'three surface drones put ' + before.toFixed(0) + ' m apart are pushed to at least ' + after.toFixed(0) + ' m apart by one step (limit ' + V.drone.gap + ')']); }
   // reach: the farthest distance at which a hull sonar ever hears a boat 60 m down, ten times over at every step of 25 m, for a frigate and for a surface drone
   const reach = (kind) => { const w = world(), st = w.st, P = w.sim.pictures, s = { id: 9, kind, x: 0, z: 0, h: 0, speed: 0, depth: 0, threat: 1, ship: kind === 'sdrone' ? w.m.id : undefined };
     const q = { x: 0, z: 0, depth: 60, noise: 1, below: false, mast: false, expo: 0, mask: 0 }; let far = 0, quiet = 0;
