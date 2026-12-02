@@ -98,7 +98,7 @@ PR #8
 
 ## PR 3: the Convoy mission and the friendly side's behaviour (built after PR 2 merges)
 
-claimed-by: stage 2 convoy session 2026-12-02
+PR #9
 
 1. **The convoy (design 8.1).**
    - Five merchants in two columns at about 12 kn, with the frigate (and its helicopter) and the MRCV on the flanks.
