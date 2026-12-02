@@ -397,8 +397,8 @@ function run(mission, seed, makePlayer, opt) {
   const limit = opt.seconds ? Math.ceil(opt.seconds / STEP) + 2 : Infinity;
   const out = { result: '', t: 0, maxLevel: 0, firstOutT: -1, firstHitTakenT: -1, bad: [], error: null, ev: {} };
   try {
-    const mwait = MISSIONS[mission].wait;      // the Convoy waits for an Archer torpedo still running at the time limit (it ends within one torpedo life)
-    for (let i = 0; i < limit && !st.over && (st.t < st.timeLimit + 1 || (mwait && mwait({ st }) && st.t < st.timeLimit + SIM.V.torp.life + 5)); i++) {
+    const mwait = MISSIONS[mission].wait, wcap = st.timeLimit + (SIM.V.convoy.torps + 1) * SIM.V.torp.life;      // the Convoy waits while an Archer torpedo is running at the time limit; a live Archer can fire again meanwhile, so the wait is bounded by every torpedo it has, each running one torpedo life
+    for (let i = 0; i < limit && !st.over && (st.t < st.timeLimit + 1 || (mwait && mwait({ st }) && st.t < wcap)); i++) {
       const inp = player(st); sim.step(STEP, inp);
       for (const e of sim.events) {
         out.ev[e.type] = (out.ev[e.type] || 0) + 1;
@@ -454,7 +454,7 @@ for (const id of want('missions') ? Object.keys(MISSIONS) : []) {
   let ended = 0, nan = 0, threw = 0, rwins = 0, late = 0, rm = 0, rs = 0;
   for (let s = 1; s <= 200; s++) {
     const r = run(id, 1000 + s, randomPlayer, { checkEvery: 300, after: true });
-    if (r.over) ended++; if (r.bad.length) nan++; if (r.error) threw++; if (r.result === 'win') rwins++; if (r.t > r.state.timeLimit + STEP + (MISSIONS[id].wait ? SIM.V.torp.life + 5 : 0)) late++;
+    if (r.over) ended++; if (r.bad.length) nan++; if (r.error) threw++; if (r.result === 'win') rwins++; if (r.t > r.state.timeLimit + STEP + (MISSIONS[id].wait ? (SIM.V.convoy.torps + 1) * SIM.V.torp.life : 0)) late++;
     rm += r.ev.mFire || 0; rs += r.ev.swap || 0;
     for (const k of Object.keys(r.ev)) if (k.indexOf('m:') === 0 || k.indexOf('no:') === 0 || k === 'mFire') mRandom[k] = (mRandom[k] || 0) + r.ev[k];
   }
@@ -2387,8 +2387,10 @@ if (want('convoy-rules')) {
       if (t2) { t2.lock = -999; t2.x = t2.z = -20000; a.x = 40000; a.z = 40000; for (let i = 0; i < 30 * 3; i++) { st.decoys.length = 0; step(); } for (const t of st.torps) if (t.side === 2) t.life = 0.01; for (let i = 0; i < 30; i++) step(); } }
     const all = evs.filter(e => kinds.includes(e.type)), seenT = new Set(all.map(e => e.type));
     parts.push([['shipFire', 'drop', 'splash', 'lostLock', 'torpEnd'].every(k => seenT.has(k)) && all.every(e => e.fr === 1 && !isThreat(e, sc)), 'the friend\'s weapons are quiet: a frigate firing on the Archer, a helicopter dropping on it, the splash, the lost lock and the end of the torpedo (' + [...seenT].join(', ') + '; ' + all.length + ' events) all carry fr and none is a threat to the captain']); }
-  { const sim = createSim({ mission: 'firstblood', seed: 7 }), st = sim.state, evs = []; st.player.x = -30000; for (let i = 0; i < 30 * 400 && !st.over; i++) { sim.step(STEP, blank()); evs.push(...sim.events); sim.events.length = 0; }
-    parts.push([evs.some(e => e.type === 'shipFire' || e.type === 'drop' || e.type === 'splash') ? evs.filter(e => ['shipFire', 'drop', 'splash', 'buoy', 'lostLock', 'torpEnd'].includes(e.type)).every(e => e.fr === undefined && (e.type !== 'shipFire' && e.type !== 'drop' && e.type !== 'splash' || isThreat(e, st))) : evs.filter(e => ['buoy', 'lostLock', 'torpEnd'].includes(e.type)).every(e => e.fr === undefined), 'the other side\'s shots and drops in First Blood carry no fr and still count as threats (' + evs.filter(e => ['shipFire', 'drop', 'splash', 'buoy', 'lostLock', 'torpEnd'].includes(e.type)).length + ' events)']); }
+  // the other side's weapons carry no fr: Hunted with an idle boat (the helicopter drops) and First Blood with the boat 400 m from the frigate (it fires), so the other side really attacks (shots, drops, splashes), and every one is still a threat
+  { const evs = [], sts = []; for (const [mission, seed] of [['hunted', 6], ['hunted', 7], ['firstblood', 7], ['firstblood', 8]]) { const sim = createSim({ mission, seed }), st = sim.state; sts.push(st); if (mission === 'firstblood') { const f = st.ships.find(q => q.kind === 'frigate'); st.player.x = f.x + 400; st.player.z = f.z; st.player.depth = 20; st.player.speed = 0; } for (let i = 0; i < 30 * 360 && !st.over; i++) { sim.step(STEP, blank()); for (const e of sim.events) evs.push(e); sim.events.length = 0; } }
+    const kinds = ['shipFire', 'drop', 'splash', 'lostLock', 'torpEnd'], mine = evs.filter(e => kinds.includes(e.type)), seenT = new Set(mine.map(e => e.type)), must = ['shipFire', 'drop', 'splash'];
+    parts.push([must.every(k => seenT.has(k)) && mine.every(e => e.fr === undefined) && mine.filter(e => must.includes(e.type)).every(e => isThreat(e, sts[0])), 'the other side\'s weapons in Hunted and First Blood (' + [...seenT].join(', ') + '; ' + mine.length + ' events over 4 games) carry no fr, and its shots, drops and splashes are still threats']); }
   // a track keeps its periscope range in fr and the friend mark in friend: a fixed hostile frigate is never a friend, a convoy ship is, and its range is its range
   { const fb = createSim({ mission: 'firstblood', seed: 7 }), fs = fb.state, fr = fs.ships.find(q => q.kind === 'frigate'); fs.player.x = fr.x + 700; fs.player.z = fr.z; fs.player.depth = 9; fs.player.speed = 0; let ft = null;
     for (let i = 0; i < 30 * 40 && !ft; i++) { fb.step(STEP, { throttle: 0, depthCmd: 9, mast: true }); fb.events.length = 0; ft = fs.tracks.find(q => q.mark && q.fr > 0); }
@@ -2447,7 +2449,8 @@ if (want('convoy-rules')) {
       if (held >= 0 && st.t - held > 180) break;
       if (inside(st, p)) inSearch = true; if (firstId < 0 && st.friend.identT > 0) firstId = st.t;
       w.sim.step(STEP, inp); w.sim.events.length = 0;
-      let att = false; for (const t of st.torps) if (t.side === 2 && !seen.has(t.id)) { seen.add(t.id); if (t.tx !== undefined && holds(t.tx, t.tz)) att = true; }
+      // a ship's torpedo starts in transit towards its picture; a helicopter's starts on its parachute where it was dropped
+      let att = false; for (const t of st.torps) if (t.side === 2 && !seen.has(t.id)) { seen.add(t.id); if (t.phase === 'transit' ? holds(t.tx, t.tz) : holds(t.x, t.z)) att = true; }
       for (const h of st.helos) { if (h.task === 'attack' && task.get(h.id) !== 'attack' && holds(h.tx, h.tz)) att = true; task.set(h.id, h.task); }
       if (att) { attacks++; if (firstId >= 0) afterId++; } }
     return { held: held >= 0, inSearch, attacked: attacks > 0, afterId: afterId > 0, ident: firstId >= 0 }; };
