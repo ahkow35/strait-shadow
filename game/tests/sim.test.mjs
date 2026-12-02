@@ -2225,6 +2225,81 @@ if (want('sides')) {
     + (opT.lock || opT.hit ? 'TAKES IT' : 'passes it by') + ' (its hull points ' + opT.hp + '); the boat\'s picture stays as it was (' + (op.same && opT.same ? 'unchanged' : 'CHANGED') + ')']);
   check('sides', parts);
 }
+// The friendly picture store and the drones (the Convoy plan, PR 2). A world is Duel with a friend MRCV put 6 km off the Archer's beam, its five drones, and the
+// boat 40 km away so that nothing else is going on. Every store rule is run by hand on a picture put in by the test: a picture is [x, z, err, base].
+if (want('friendly')) {
+  const V = SIM.V, parts = [], mk = (x, z, err, base) => ({ base: base || 2, level: base || 2, x, z, err, age: 0, fixAge: 99, cues: 0 });
+  const world = (o) => { o = o || {}; const s0 = MISSIONS.duel.setup; let m = null;
+    MISSIONS.duel.setup = G => { s0(G); const a = G.st.ships.find(q => q.kind === 'submarine'); if (o.convoy !== false) G.friend();
+      m = G.addShip({ kind: 'mrcv', convoy: o.convoy !== false, x: a.x - 6000, z: a.z, h: 0, wp: o.wp || [{ x: a.x + 20000, z: a.z }, { x: a.x + 30000, z: a.z + 8000 }, { x: a.x + 30000, z: a.z - 9000 }] }); G.addDrones(m); };
+    const sim = createSim({ mission: 'duel', seed: o.seed || 7 }); MISSIONS.duel.setup = s0; sim.state.player.x = m.x + 40000; sim.state.player.z = m.z; return { sim, st: sim.state, m }; };
+  const idle = (w, n, f, inp) => { for (let i = 0; i < n; i++) { if (f) f(i); w.sim.step(STEP, inp || { throttle: 0, depthCmd: 60 }); w.sim.events.length = 0; } };
+  // store rules
+  const R = () => { const w = world(), st = w.st, P = w.sim.pictures; st.friend.pics.length = 0; return { st, P, L: st.friend.pics }; };
+  { const { st, P, L } = R(); L.push(mk(0, 0, 800), mk(1000, 0, 800)); P.detect(st.friend, false, 'fix', 600, 100, 600, 0);
+    parts.push([L.length === 2 && L[1].base === 3 && L[0].base === 2 && Math.abs(L[1].x - 600) < 60, 'a fix inside two pictures updates the nearer of them (picture 2: level ' + L[1].base + ' at x ' + L[1].x.toFixed(0) + '; picture 1 untouched at level ' + L[0].base + '), and starts no new one']); }
+  { const { st, P, L } = R(); L.push(mk(0, 0, 400)); P.detect(st.friend, false, 'area', 5000, 5100, 5000, 5000);
+    parts.push([L.length === 2 && L[0].x === 0 && L[1].base === 2 && Math.hypot(L[1].x - 5000, L[1].z - 5000) < 400, 'an area detection outside every picture starts a new one (' + L.length + ' pictures, the first untouched)']); }
+  { const { st, P, L } = R(); L.push(mk(0, 0, 100), mk(3000, 0, 100), mk(6000, 0, 100)); P.detect(st.friend, false, 'fix', 4000, 300, 4000, 300);
+    parts.push([L.length === V.friend.max && L[1].base === 3 && Math.hypot(L[1].x - 4000, L[1].z - 300) < 60 && L[0].x === 0 && L[2].x === 6000, 'with the store full (' + V.friend.max + ') a detection outside them all updates the nearest (picture 2 moved to ' + L[1].x.toFixed(0) + ',' + L[1].z.toFixed(0) + ') and none is added (' + L.length + ')']); }
+  { const { st, P, L } = R(); P.detect(st.friend, false, 'cue', 0, 0, 3000, 0);
+    const first = L.length === 1 && L[0].base === 1; L[0].x = 9e3; L[0].z = 9e3; let grown = false;
+    for (let i = 0; i < 30; i++) { P.detect(st.friend, false, 'cue', 0, 0, 3000 + i * 500, i * 300); if (L.length > 1) grown = true; }
+    parts.push([first && !grown && L.length === 1, 'a bearing starts a picture only when there is none (' + (first ? 'it did' : 'IT DID NOT') + '), and 30 more bearings only refresh the one picture (' + L.length + ' in the store)']); }
+  { const { st, P, L } = R(); L.push(mk(0, 0, 300), mk(3000, 0, 300)); const dc = { id: 880900, side: 0, x: 2500, z: 100, depth: 20, life: 60 }; P.lure(st.friend, false, dc);
+    parts.push([L.length === 2 && L[0].x === 0 && Math.hypot(L[1].x - 2500, L[1].z - 100) <= 120, 'a noisemaker pulls the nearest friendly picture to itself (picture 2 now ' + Math.hypot(L[1].x - 2500, L[1].z - 100).toFixed(0) + ' m from it) and leaves the other where it was']); }
+  { const { st, P, L } = R(); const dc = { id: 880901, side: 0, x: 2500, z: 100, depth: 20, life: 60 }; P.lure(st.friend, false, dc);
+    parts.push([L.length === 1, 'a noisemaker with no friendly picture starts one (' + L.length + ')']); }
+  { const w = world(), st = w.st; st.friend.pics.length = 0; st.friend.pics.push(mk(0, 0, 100, 1), mk(8000, 0, 100, 2)); let gone1 = -1, gone2 = -1;
+    for (let i = 0; i < 30 * 400 && st.friend.pics.length; i++) { w.sim.step(STEP, { throttle: 0, depthCmd: 60 }); w.sim.events.length = 0; if (gone1 < 0 && st.friend.pics.length === 1) gone1 = i * STEP; }
+    gone2 = st.friend.pics.length ? -1 : 1;
+    parts.push([gone1 > 55 && gone1 < 65 && gone2 === 1 && !st.friend.pics.length, 'pictures that go stale are removed at level 0 (the level-1 one after ' + gone1.toFixed(0) + ' s, the other later; ' + st.friend.pics.length + ' left)']); }
+  { const { st, P, L } = R(); P.detect(st.friend, false, 'fix', 0, 0, 100, 0); P.detect(st.friend, false, 'cue', 0, 0, 100, 0); P.lure(st.friend, false, { x: 50, z: 50 });
+    const keys = Object.keys(L[0]).sort().join(','); parts.push([keys === 'age,base,cues,err,fixAge,level,x,z', 'a friendly picture says what it is of in no key (' + keys + ')']); }
+  // drones
+  // The route has real turns inside the 30 minutes (the MRCV covers about 9.9 km): east 2.2 km, a quarter turn to the south for 2.2 km, then a half turn back
+  // to the north for 4.2 km. The gap is measured at every step, and the run asserts the turns happened (the way point index and the heading).
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const gapRun = (seed) => { const w0 = world({ seed }); const x0 = w0.m.x, z0 = w0.m.z; w0.m.wp = [{ x: x0 + 2200, z: z0 }, { x: x0 + 2200, z: z0 + 2200 }, { x: x0 + 2200, z: z0 - 2000 }]; w0.m.wi = 0;
+    const w = w0, st = w.st, m = w.m, h0 = m.h; let min = 1e9, turn = 0, maxOff = 0, hp = m.h, wiMax = 0, atTurn = 0, steps = 0;
+    const pairs = () => { const sd = st.drones.filter(d => d.kind === 'sdrone' && d.ship === m.id); for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) min = Math.min(min, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z)); };
+    idle(w, 30 * 1800, i => { if (i === 30 * 400) st.friend.threatened = true; if (i === 30 * 900) st.friend.threatened = false; if (i === 30 * 1300) st.friend.threatened = true;
+      if (i > 0) { turn += Math.abs(wrap(m.h - hp)); maxOff = Math.max(maxOff, Math.abs(wrap(m.h - h0))); if (m.wi >= 1 && !atTurn) atTurn = i; } hp = m.h; wiMax = Math.max(wiMax, m.wi); pairs(); steps++; });
+    return { min, turn, maxOff, wi: m.wi, wiMax, hEnd: wrap(m.h - h0), steps }; };
+  const g1 = gapRun(7), g2 = gapRun(8), turned = g => g.wiMax === 2 && g.turn > 4.3 && g.maxOff > 1.4;
+  parts.push([turned(g1) && turned(g2), 'the MRCV really turned in both 30-minute runs (way point ' + g1.wiMax + ' and ' + g2.wiMax + ' of 2 reached; the heading turned ' + (g1.turn * 57.3).toFixed(0) + ' and ' + (g2.turn * 57.3).toFixed(0) + ' degrees in all, up to ' + (g1.maxOff * 57.3).toFixed(0) + ' and ' + (g2.maxOff * 57.3).toFixed(0) + ' degrees off its first heading)']);
+  parts.push([g1.steps === 54000 && g2.steps === 54000 && g1.min >= V.drone.gap && g2.min >= V.drone.gap, 'measured at all ' + g1.steps + ' steps of each of two 30-minute runs (the convoy turned threatened, calm, threatened), no two surface drones of one MRCV were closer than ' + Math.min(g1.min, g2.min).toFixed(0) + ' m (limit ' + V.drone.gap + ')']);
+  // the correction itself: three surface drones of one MRCV put within about 100 m of each other, one step, then every pair is at least the gap apart
+  { const w = world(), st = w.st, sd = st.drones.filter(d => d.kind === 'sdrone' && d.ship === w.m.id), bx = w.m.x + 2000, bz = w.m.z + 500;
+    sd.forEach((d, i) => { d.x = bx + i * 40; d.z = bz + (i % 2) * 70; d.speed = 0; });
+    let before = 1e9; for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) before = Math.min(before, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z));
+    idle(w, 1); let after = 1e9; for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) after = Math.min(after, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z));
+    parts.push([sd.length === 3 && before < 100 && after >= V.drone.gap, 'three surface drones put ' + before.toFixed(0) + ' m apart are pushed to at least ' + after.toFixed(0) + ' m apart by one step (limit ' + V.drone.gap + ')']); }
+  // reach: the farthest distance at which a hull sonar ever hears a boat 60 m down, ten times over at every step of 25 m, for a frigate and for a surface drone
+  const reach = (kind) => { const w = world(), st = w.st, P = w.sim.pictures, s = { id: 9, kind, x: 0, z: 0, h: 0, speed: 0, depth: 0, threat: 1, ship: kind === 'sdrone' ? w.m.id : undefined };
+    const q = { x: 0, z: 0, depth: 60, noise: 1, below: false, mast: false, expo: 0, mask: 0 }; let far = 0, quiet = 0;
+    for (let d = 100; quiet < 80; d += 25) { let hit = false; q.x = d; q.z = 0;
+      for (let k = 0; k < 400 && !hit; k++) { const tr = mk(0, 0, 0, 0); tr.base = 0; P.shipSense(s, tr, false, d, 1, q, true); hit = tr.base > 0; } if (hit) { far = d; quiet = 0; } else quiet++; }
+    return far; };
+  const rf = reach('frigate'), rd = reach('sdrone');
+  parts.push([rf > 1000 && rd / rf > 0.5 && rd / rf < V.drone.reach + 0.02, "a surface drone hears a quiet boat out to " + rd + ' m, ' + (rd / rf).toFixed(2) + ' of the frigate\'s ' + rf + ' m (limit ' + V.drone.reach + ')']);
+  // an air drone sees a mast, or a boat on the surface, only within V.drone.sight
+  const sight = (surfaced) => { const w = world(), st = w.st, P = w.sim.pictures, d = st.drones.find(q => q.kind === 'adrone'); let far = 0, near = 0;
+    for (let r = 200; r < 3000; r += 100) { let hit = false; const q = surfaced ? { x: d.x + r, z: d.z, depth: 0, mast: false, expo: 0 } : { x: d.x + r, z: d.z, depth: V.periscope, mast: true, expo: 1 };
+      for (let k = 0; k < 600 && !hit; k++) { st.friend.pics.length = 0; P.droneSense(d, q, true); hit = st.friend.pics.length > 0; } if (hit) { far = r; if (r <= V.drone.sight - 200) near++; } }
+    return { far, near }; };
+  const sm = sight(false), sb = sight(true);
+  parts.push([sm.far > 0 && sm.far <= V.drone.sight && sm.near >= 10 && sb.far > 0 && sb.far <= V.drone.sight && sb.near >= 10, 'an air drone sees a raised mast out to ' + sm.far + ' m and a boat on the surface out to ' + sb.far + ' m, and never beyond ' + V.drone.sight + ' m']);
+  // sides: a friend MRCV's drones write only the friendly store; the same MRCV on the other side writes only the shown picture
+  const side = (convoy) => { const w = world({ convoy }), st = w.st, p = st.player, d = st.drones.find(q => q.kind === 'adrone');
+    for (const q of st.ships) if (q !== w.m) { q.x = 60000 + q.id * 500; q.z = 60000; q.wp = [{ x: q.x + 1e5, z: q.z }]; q.wi = 0; } for (const h of st.helos) { h.x = 90000; h.z = 90000; } for (const b of st.bios) { b.x = b.hx = b.tx = -60000; b.z = b.hz = b.tz = 60000; }
+    const shownP = () => JSON.stringify([st.enemy.base, st.enemy.level, st.enemy.cues, st.enemy.x, st.enemy.z]), e0 = shownP(), s0 = JSON.stringify(st.stats);
+    idle(w, 30 * 60, () => { p.depth = 9; p.x = d.x + 600; p.z = d.z; p.speed = 0; }, { throttle: 0, depthCmd: 9, mast: true });
+    return { friend: st.friend ? st.friend.pics.length : -1, enemy: st.enemy.base, enemySame: shownP() === e0 && JSON.stringify(st.stats) === s0, alerted: st.stats.firstAlert >= 0 }; };
+  const fs = side(true), os = side(false);
+  parts.push([fs.friend > 0 && fs.enemySame && !fs.alerted && os.friend === -1 && os.enemy > 0 && os.alerted, 'drones of a friend MRCV leave pictures in the friendly store only (' + fs.friend + ' pictures, the shown picture and the statistics unchanged); the same drones on the other side write the shown picture (level ' + os.enemy + ') and no friendly store is made']);
+  check('friendly', parts);
+}
 if (mLines.length) { console.log('Missile balance over 200 seeds (the fixed scene of section 5; every layer counted together):'); for (const l of mLines) console.log(l); }
 if (table.length && mRandom.mFire !== undefined) { const q = k => mRandom[k] || 0;
   console.log('Missiles in the 1,200 random games of the six missions (the scripted players fire torpedoes only): ' + q('mFire') + ' launched; they ended as hit ' + q('m:hit') + ', shot down ' + (q('m:sam') + q('m:gun')) + ' (' + q('m:sam') + ' by a defence missile, ' + q('m:gun')
