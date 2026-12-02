@@ -11,7 +11,7 @@ Stage 1 (the Duel) is done: PRs #2 and #3, and later the capsule launch look in 
 
 ## PR 1: every hunter, weapon and picture takes its side and its target as parameters (structural only, no new behaviour)
 
-claimed-by: stage 2 convoy plan 2026-12-01
+PR #7
 
 Today every sensor rule, picture, hunting decision and enemy weapon assumes two things: the hunter is the opfor side, and the hunted thing is the player's boat. They read the boat's position, noise, depth, layer side, mast and exposure straight from the player record. They also read the one shown picture (`st.enemy`) for every decision. The Convoy needs a friendly side that hunts *any* submarine, the Archer included, with the same rules.
 
@@ -52,7 +52,7 @@ Today every sensor rule, picture, hunting decision and enemy weapon assumes two 
 
 ## PR 2: the MRCV, its drones and the friendly-picture store (built after PR 1 merges)
 
-claimed-by: stage 2 convoy session 2026-12-01
+PR #8
 
 - **The friendly-picture store**, created only by a mission that has a convoy:
   - up to 3 pictures, none of them with an identity;
@@ -97,6 +97,8 @@ claimed-by: stage 2 convoy session 2026-12-01
 - **Unchanged:** the byte-for-byte test still passes, because no existing mission creates any of this.
 
 ## PR 3: the Convoy mission and the friendly side's behaviour (built after PR 2 merges)
+
+claimed-by: stage 2 convoy session 2026-12-02
 
 1. **The convoy (design 8.1).**
    - Five merchants in two columns at about 12 kn, with the frigate (and its helicopter) and the MRCV on the flanks.
