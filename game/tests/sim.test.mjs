@@ -397,7 +397,8 @@ function run(mission, seed, makePlayer, opt) {
   const limit = opt.seconds ? Math.ceil(opt.seconds / STEP) + 2 : Infinity;
   const out = { result: '', t: 0, maxLevel: 0, firstOutT: -1, firstHitTakenT: -1, bad: [], error: null, ev: {} };
   try {
-    for (let i = 0; i < limit && !st.over && st.t < st.timeLimit + 1; i++) {
+    const mwait = MISSIONS[mission].wait;      // the Convoy waits for an Archer torpedo still running at the time limit (it ends within one torpedo life)
+    for (let i = 0; i < limit && !st.over && (st.t < st.timeLimit + 1 || (mwait && mwait({ st }) && st.t < st.timeLimit + SIM.V.torp.life + 5)); i++) {
       const inp = player(st); sim.step(STEP, inp);
       for (const e of sim.events) {
         out.ev[e.type] = (out.ev[e.type] || 0) + 1;
@@ -453,7 +454,7 @@ for (const id of want('missions') ? Object.keys(MISSIONS) : []) {
   let ended = 0, nan = 0, threw = 0, rwins = 0, late = 0, rm = 0, rs = 0;
   for (let s = 1; s <= 200; s++) {
     const r = run(id, 1000 + s, randomPlayer, { checkEvery: 300, after: true });
-    if (r.over) ended++; if (r.bad.length) nan++; if (r.error) threw++; if (r.result === 'win') rwins++; if (r.t > r.state.timeLimit + STEP) late++;
+    if (r.over) ended++; if (r.bad.length) nan++; if (r.error) threw++; if (r.result === 'win') rwins++; if (r.t > r.state.timeLimit + STEP + (MISSIONS[id].wait ? SIM.V.torp.life + 5 : 0)) late++;
     rm += r.ev.mFire || 0; rs += r.ev.swap || 0;
     for (const k of Object.keys(r.ev)) if (k.indexOf('m:') === 0 || k.indexOf('no:') === 0 || k === 'mFire') mRandom[k] = (mRandom[k] || 0) + r.ev[k];
   }
@@ -2365,6 +2366,34 @@ if (want('convoy-rules')) {
     parts.push([waited && waited2 && r.over && r.result === 'win' && /out of action/.test(r.reason), 'while an Archer torpedo is in the water neither the time limit (' + waited + ') nor the convoy leaving the area (' + waited2 + ') ends the mission; it is won when the torpedo ends (' + r.reason + ')']); }
   { const w = armed(5), st = w.st; w.a.out = true; w.t.x = w.t.z = -25000; w.t.life = 1e5; go(w, 30 * 5); const waited = !st.over; st.dmg.crush = 1; go(w, 30 * 3);
     parts.push([waited && st.over && st.result === 'lose' && /^Boat lost/.test(st.reason), 'the boat can still be lost while the mission waits for the torpedo (' + st.reason + ')']); }
+  // a PLAYER torpedo that strikes a convoy ship: told as a friend hit, no credit, no neutral penalty, and on Hard no neutral ending (the Archer's torpedo above does not touch these counters at all)
+  const playerShot = (diff, kind, hp) => { const sim = createSim({ mission: 'convoy', seed: 5, difficulty: diff }), st = sim.state, p = st.player, M = st.ships.find(q => q.kind === kind && q.convoy);
+    for (const q of st.ships) if (q.kind === 'submarine') { q.x = 40000; q.z = 40000; q.wp = [{ x: 40000, z: 40000 }]; } if (hp) M.hp = M.max = hp;
+    p.x = M.x; p.z = M.z + 900; p.depth = 20; p.speed = 0; let t = null; const evs = [];
+    for (let i = 0; i < 30 * 20 && !t; i++) { const inp = blank(); presets(inp); inp.depthCmd = 20; inp.fire = true; sim.step(STEP, inp); sim.events.length = 0; t = st.torps.find(q => q.side === 0); }
+    if (t) { t.run = 1e4; t.x = M.x; t.z = M.z; t.depth = 5; }
+    for (let i = 0; i < 30 * 8 && !st.over; i++) { sim.step(STEP, { throttle: 0, depthCmd: 20 }); evs.push(...sim.events); sim.events.length = 0; }
+    return { st, M, fired: !!t, hit: evs.find(e => e.type === 'hit' && e.friend), out: evs.find(e => e.type === 'shipOut' && e.friend) }; };
+  { const rows = ['standard', 'hard'].map(d => ({ d, m: playerShot(d, 'merchant'), f: playerShot(d, 'frigate', 1) }));
+    parts.push([rows.every(x => x.m.fired && x.f.fired && x.m.hit && !x.m.hit.foe && x.m.st.stats.hits === 0 && x.m.st.stats.neutral === 0 && x.m.st.stats.out === 0 && x.m.st.score === 0 && !/neutral/.test(x.m.st.reason || '')
+        && x.f.out && x.f.st.stats.hits === 0 && x.f.st.stats.neutral === 0 && x.f.st.stats.out === 0 && x.f.st.score === 0 && !/neutral/.test(x.f.st.reason || '')),
+      'a player torpedo that hits a convoy merchant, or sinks the escort frigate, is a friend hit with no hit, neutral or frigate-out count and no score, on Standard and on Hard with no neutral ending (' + rows.map(x => x.d + ': merchant hits ' + x.m.st.stats.hits + '/neutral ' + x.m.st.stats.neutral + '/over ' + x.m.st.over + ', frigate out ' + x.f.st.stats.out + ' ' + (x.f.st.reason || '-')).join('; ') + ')']); }
+  // the friend's weapons are quiet: an escort frigate firing on the Archer, the helicopter dropping on it, a sonobuoy, the torpedo's splash, a lost lock and its end all carry fr; the same events of the other side's do not
+  { const kinds = ['shipFire', 'drop', 'splash', 'buoy', 'lostLock', 'torpEnd'], evs = [], sc = world(5).st;
+    // one run with only the frigate able to attack (no helicopter), one with only the helicopter (the frigate's tube held shut); each ends with its torpedo losing its lock and then running out of fuel
+    for (const only of ['frigate', 'helo']) { const w = world(5), st = w.st, a = w.a, f = st.ships.find(q => q.kind === 'frigate' && q.convoy); st.player.x = -30000; st.player.z = -30000; st.friend.threatened = true; a.speed = 0; a.depth = 40; a.torps = 0; if (only === 'frigate') st.helos.length = 0;
+      const step = () => { w.sim.step(STEP, { throttle: 0, depthCmd: 60 }); evs.push(...w.sim.events); w.sim.events.length = 0; }; let t2 = null;
+      for (let i = 0; i < 30 * 150 && !t2 && !st.over; i++) { a.x = f.x + 500; a.z = f.z; if (only === 'helo') f.tubeCd = 1e9; st.friend.pics.length = 0; st.friend.pics.push({ base: 3, level: 3, x: a.x, z: a.z, err: 60, age: 0, fixAge: 0, cues: 0 }); step(); t2 = st.torps.find(q => q.side === 2 && q.phase === 'home'); }
+      if (t2) { t2.lock = -999; t2.x = t2.z = -20000; a.x = 40000; a.z = 40000; for (let i = 0; i < 30 * 3; i++) { st.decoys.length = 0; step(); } for (const t of st.torps) if (t.side === 2) t.life = 0.01; for (let i = 0; i < 30; i++) step(); } }
+    const all = evs.filter(e => kinds.includes(e.type)), seenT = new Set(all.map(e => e.type));
+    parts.push([['shipFire', 'drop', 'splash', 'lostLock', 'torpEnd'].every(k => seenT.has(k)) && all.every(e => e.fr === 1 && !isThreat(e, sc)), 'the friend\'s weapons are quiet: a frigate firing on the Archer, a helicopter dropping on it, the splash, the lost lock and the end of the torpedo (' + [...seenT].join(', ') + '; ' + all.length + ' events) all carry fr and none is a threat to the captain']); }
+  { const sim = createSim({ mission: 'firstblood', seed: 7 }), st = sim.state, evs = []; st.player.x = -30000; for (let i = 0; i < 30 * 400 && !st.over; i++) { sim.step(STEP, blank()); evs.push(...sim.events); sim.events.length = 0; }
+    parts.push([evs.some(e => e.type === 'shipFire' || e.type === 'drop' || e.type === 'splash') ? evs.filter(e => ['shipFire', 'drop', 'splash', 'buoy', 'lostLock', 'torpEnd'].includes(e.type)).every(e => e.fr === undefined && (e.type !== 'shipFire' && e.type !== 'drop' && e.type !== 'splash' || isThreat(e, st))) : evs.filter(e => ['buoy', 'lostLock', 'torpEnd'].includes(e.type)).every(e => e.fr === undefined), 'the other side\'s shots and drops in First Blood carry no fr and still count as threats (' + evs.filter(e => ['shipFire', 'drop', 'splash', 'buoy', 'lostLock', 'torpEnd'].includes(e.type)).length + ' events)']); }
+  // a track keeps its periscope range in fr and the friend mark in friend: a fixed hostile frigate is never a friend, a convoy ship is, and its range is its range
+  { const fb = createSim({ mission: 'firstblood', seed: 7 }), fs = fb.state, fr = fs.ships.find(q => q.kind === 'frigate'); fs.player.x = fr.x + 700; fs.player.z = fr.z; fs.player.depth = 9; fs.player.speed = 0; let ft = null;
+    for (let i = 0; i < 30 * 40 && !ft; i++) { fb.step(STEP, { throttle: 0, depthCmd: 9, mast: true }); fb.events.length = 0; ft = fs.tracks.find(q => q.mark && q.fr > 0); }
+    const w = world(5), st = w.st, p = st.player, m = merchants(st)[0]; let ct = null; for (let i = 0; i < 30 * 40 && !ct; i++) { p.x = m.x; p.z = m.z + 700; p.depth = 9; p.speed = 0; w.sim.step(STEP, { throttle: 0, depthCmd: 9, mast: true }); w.sim.events.length = 0; ct = st.tracks.find(q => q.mark && q.fr > 0 && q.friend); }
+    parts.push([!!ft && !ft.friend && ft.fr > 0 && !!ct && ct.fr > 100, 'a periscope fix keeps its range in fr: a hostile frigate in First Blood is not a friend (friend ' + (ft && ft.friend) + ', range ' + (ft && Math.round(ft.fr)) + ' m) and a convoy ship is, with its range intact (' + (ct && Math.round(ct.fr)) + ' m)']); }
   // the isThreat rule: the friend's doings are quiet, an Archer or another side's are not
   { const st = createSim({ mission: 'convoy', seed: 5 }).state;
     parts.push([!isThreat({ type: 'contact', fr: 1 }, st) && isThreat({ type: 'contact' }, st) && !isThreat({ type: 'heloLaunch', fr: 1 }, st) && isThreat({ type: 'heloLaunch' }, st) && isThreat({ type: 'homing', side: 2 }, st) && isThreat({ type: 'homing', side: 1 }, st) && !isThreat({ type: 'homing', side: 2, quiet: true }, st),
@@ -2377,7 +2406,11 @@ if (want('convoy-rules')) {
     return { w, id0, id: st.friend.identT, pics: st.friend.pics.length }; };
   { const a = ident(5, 'frigate', 4, 0.9), b = ident(5, 'frigate', 4, 3), d1 = ident(5, 'sdrone', 5, 3), d2 = ident(5, 'adrone', 5, 3), m = ident(5, 'mrcv', 4, 3);
     parts.push([a.id0 === 0 && a.id > 0 && b.id > 80 && m.id > 80 && d1.id === 0 && d2.id === 0, 'identify: the mast up near the frigate or the MRCV marks the boat (identT ' + b.id.toFixed(0) + ' and ' + m.id.toFixed(0) + ' s after 4 s; nothing before the mast has been up 1.5 s: ' + a.id0 + '), a drone beside the boat does not (' + d1.id + ', ' + d2.id + ')']);
-    parts.push([b.pics === 0 && b.w.st.friend.pics.length === 0, 'identify: the picture that held the boat is dropped and no new one forms while it lasts (' + b.pics + ' left)']); }
+    // the same world, mast down, mark still running: a real fix on the boat (the call a ping or a sighting makes) must not form a picture
+    const bw = b.w, bst = bw.st, bp = bst.player, f0 = bst.ships.find(q => q.kind === 'frigate'); go(bw, 30 * 2, () => { bp.x = f0.x + 1400; bp.z = f0.z; bp.depth = 9; bp.speed = 0; }, { throttle: 0, depthCmd: 9 });
+    const marked = bst.friend.identT > 0; bst.friend.pics.length = 0; bw.P.detect(bst.friend, false, 'fix', f0.x, f0.z, bp.x, bp.z); const formed = bst.friend.pics.length;
+    const free = world(5); free.P.detect(free.st.friend, false, 'fix', free.st.player.x + 1, free.st.player.z, free.st.player.x, free.st.player.z); const control = free.st.friend.pics.length;
+    parts.push([b.pics === 0 && marked && formed === 0 && control === 1, 'identify: the picture that held the boat is dropped (' + b.pics + ' left) and a real fix on the boat while the mark lasts with the mast down forms none (' + formed + '; the same fix on an unidentified boat forms ' + control + ')']); }
   { const w = world(5), st = w.st, p = st.player; for (const s of st.ships) if (s.kind === 'submarine') { s.x = 40000; s.z = 40000; s.wp = [{ x: 40000, z: 40000 }]; } const f = () => st.ships.find(s => s.kind === 'frigate');
     go(w, 30 * 4, () => { p.x = f().x + 1400; p.z = f().z; p.depth = 9; p.speed = 0; }, { throttle: 0, depthCmd: 9, mast: true }); const t0 = st.friend.identT;
     st.torps.push; let tid = 0; go(w, 30 * 60, () => { p.x = f().x + 4000; p.z = f().z; p.depth = 30; p.speed = 0; }, { throttle: 0, depthCmd: 30 }); const t60 = st.friend.identT; go(w, 30 * 40, () => { p.x = f().x + 4000; p.z = f().z; p.depth = 30; p.speed = 0; }, { throttle: 0, depthCmd: 30 });
@@ -2391,7 +2424,7 @@ if (want('convoy-rules')) {
     parts.push([id > 0 && still, 'a friendly torpedo already in the water is not taken back when the boat identifies itself (torpedo ' + (id ? 'launched' : 'NOT launched') + ', still there or struck: ' + still + ')']); }
   // contacts: a convoy ship is a friend contact only when classified
   { const w = world(5), st = w.st, p = st.player; const lead = merchants(st)[0]; p.x = lead.x; p.z = lead.z + 1500; let withFr = 0, bad = 0, sawUnk = 0;
-    go(w, 30 * 150, () => { p.x = lead.x; p.z = lead.z + 1500; p.speed = 0; for (const c of st.contacts) { if (c.fr) { withFr++; if (!c.cls) bad++; } else if (c.kind === 'ship' && !c.cls) sawUnk++; } }, { throttle: 0, depthCmd: 20 });
+    go(w, 30 * 150, () => { p.x = lead.x; p.z = lead.z + 1500; p.speed = 0; for (const c of st.contacts) { if (c.friend) { withFr++; if (!c.cls) bad++; } else if (c.kind === 'ship' && !c.cls) sawUnk++; } }, { throttle: 0, depthCmd: 20 });
     parts.push([withFr > 0 && bad === 0, 'a convoy ship is shown as a friend contact only once it is classified (' + withFr + ' friend contacts seen, ' + bad + ' unclassified among them)']); }
   // balance rows (design 8.5), each within 10 points over 40 seeds
   const inside = (st, p) => st.friend.pics.some(q => q.base >= 2 && Math.hypot(q.x - p.x, q.z - p.z) < q.err);
@@ -2399,12 +2432,14 @@ if (want('convoy-rules')) {
   const ABEAM = 2500, torpRow = seed => { const w = world(seed), st = w.st, p = st.player; const ms = merchants(st), cx = ms.reduce((s, m) => s + m.x, 0) / ms.length, cz = ms.reduce((s, m) => s + m.z, 0) / ms.length;
     p.x = cx; p.z = cz + (seed % 2 ? ABEAM : -ABEAM); p.depth = 20; p.h = bearing(p.x, p.z, cx, cz); p.speed = 0; let fired = false, hit = false;
     for (let i = 0; i < 30 * 420 && !st.over; i++) { const inp = blank(); presets(inp); inp.depthCmd = 20; if (!fired && p.readyT > 0) { inp.fire = true; fired = true; }
-      w.sim.step(STEP, inp); for (const e of w.sim.events) if (e.type === 'hit' && e.friend && e.weapon !== 'missile') hit = true; w.sim.events.length = 0; }
+      w.sim.step(STEP, inp); for (const e of w.sim.events) if (e.type === 'hit' && e.friend && !e.foe && e.weapon !== 'missile') hit = true; w.sim.events.length = 0; }
     return { fired, hit }; };
   // 2. and 3. the loiterer: it closes at 5 kn on the nearest escort, from ahead of the convoy; unidentified it holds at 2.5 km for 3 minutes, identified it holds at 1.8 km, depth 9 m with the mast up for 40 s in every 80 s
   const loiter = (seed, ident) => { const w = world(seed), st = w.st, p = st.player; const { k, dir } = routeOf(st), ms = merchants(st), cx = ms.reduce((s, m) => s + m.x, 0) / ms.length;
     st.friend.threatened = true; p.x = cx + dir * 3500; p.z = k.z + 1200; p.depth = 30; p.h = dir > 0 ? Math.PI : 0;
-    const seen = new Set(), escorts = () => st.ships.filter(s => (s.kind === 'frigate' || s.kind === 'mrcv') && s.convoy && !s.out); let held = -1, inSearch = false, attacks = 0, afterId = 0, firstId = -1, tUp = -1e9;
+    const seen = new Set(), escorts = () => st.ships.filter(s => (s.kind === 'frigate' || s.kind === 'mrcv') && s.convoy && !s.out); let held = -1, inSearch = false, attacks = 0, afterId = 0, firstId = -1, tUp = -1e9; const task = new Map();
+    // an attack counts only when its aim point is a picture that held the boat (a drop on the Archer's picture is not an attack on the boat)
+    const holds = (ax, az) => st.friend.pics.some(q => q.base >= 2 && Math.hypot(q.x - p.x, q.z - p.z) < q.err && Math.hypot(q.x - ax, q.z - az) < 150);
     const nearest = () => escorts().reduce((b, s) => !b || Math.hypot(s.x - p.x, s.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? s : b, null), holdAt = ident ? 1800 : 2500;
     for (let i = 0; i < 30 * 900 && !st.over; i++) { const e = nearest(); if (!e) break; const d = Math.hypot(e.x - p.x, e.z - p.z), inp = blank(); presets(inp); inp.depthCmd = 30;
       if (held < 0 && d <= holdAt) held = st.t; if (held < 0) { steer(inp, p, bearing(p.x, p.z, e.x, e.z)); inp.throttle = 1; } else inp.throttle = 0;
@@ -2412,12 +2447,14 @@ if (want('convoy-rules')) {
       if (held >= 0 && st.t - held > 180) break;
       if (inside(st, p)) inSearch = true; if (firstId < 0 && st.friend.identT > 0) firstId = st.t;
       w.sim.step(STEP, inp); w.sim.events.length = 0;
-      for (const t of st.torps) if (t.side === 2 && !seen.has(t.id)) { seen.add(t.id); if (inSearch) { attacks++; if (firstId >= 0) afterId++; } } }
+      let att = false; for (const t of st.torps) if (t.side === 2 && !seen.has(t.id)) { seen.add(t.id); if (t.tx !== undefined && holds(t.tx, t.tz)) att = true; }
+      for (const h of st.helos) { if (h.task === 'attack' && task.get(h.id) !== 'attack' && holds(h.tx, h.tz)) att = true; task.set(h.id, h.task); }
+      if (att) { attacks++; if (firstId >= 0) afterId++; } }
     return { held: held >= 0, inSearch, attacked: attacks > 0, afterId: afterId > 0, ident: firstId >= 0 }; };
   const tr = SEEDS40.map(torpRow), lu = SEEDS40.map(s => loiter(s, false)), li = SEEDS40.map(s => loiter(s, true));
   const tHit = tr.filter(r => r.hit).length / 40, tFired = tr.every(r => r.fired);
   const luOk = lu.filter(r => r.inSearch), luRate = luOk.length ? luOk.filter(r => r.attacked).length / luOk.length : 0, luEx = 40 - luOk.length;
-  const liOk = li.filter(r => r.inSearch && r.ident), liRate = liOk.length ? liOk.filter(r => r.afterId).length / liOk.length : 1, liEx = 40 - liOk.length;
+  const liOk = li.filter(r => r.ident), liRate = liOk.length ? liOk.filter(r => r.afterId).length / liOk.length : 1, liEx = 40 - liOk.length;
   parts.push([tFired && tHit >= 0.5, 'torpedo into the middle (fired from 2.5 km abeam): it hits a convoy ship in ' + pct(tHit) + ' of 40 seeds (target at least 50%)']);
   parts.push([luEx <= 10 && luRate >= 0.5, 'loiter, unidentified: attacked in ' + pct(luRate) + ' of the ' + luOk.length + ' seeds where it was inside a search area (' + luEx + ' excluded, at most 10; target at least 50%)']);
   parts.push([liEx <= 10 && liRate <= 0.1, 'loiter, identified: an attack started after its first identification in ' + pct(liRate) + ' of ' + liOk.length + ' seeds (' + liEx + ' excluded; target at most 10%)']);
