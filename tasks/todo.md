@@ -155,6 +155,7 @@ claimed-by: stage 2 convoy session 2026-12-02
   - if none does, it is a win. A ship it only damages is not sunk, so that is still a win.
   - While waiting, the time limit and the convoy leaving the area do not end the mission; the outcome of the last torpedoes decides it.
   - The boat can still be hit by them and lost while waiting; that is a loss, as always.
+- **Intelligence report (the owner's call, 2026-12-02):** the mission tells the player which flank the escort frigate holds, in the opening message and in the objective. Without it, a scripted player that had to work the flank out by listening won 25% of 40 seeds, against a pass mark of 50%.
 - **Convoy leaves the area:** every convoy ship still in action has crossed the route's end line. That is a win if none is sunk, and if no Archer torpedo is still in the water.
 - **Win credit (my call):** the Archer out of action before any convoy ship is sunk is a win, whoever's weapon did it, once its last torpedoes have ended without sinking a convoy ship (see above). A kill by a weapon that is not the boat's adds no score and no hit to the statistics.
 - **Inside a friendly search area:** the boat's true position is within the drawn radius of a friendly picture at level 2 or better.
