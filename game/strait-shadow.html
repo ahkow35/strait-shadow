@@ -1278,7 +1278,7 @@ const MISSIONS={
       const fe={ship:first.id,ahead:-100,side:350-fl*1000,stay:true}, f=G.addShip({convoy:true,x:fq.x,z:fq.z,h:h,escort:fe});
       G.addHelo(f,false);
       // the escort commander shares the formation: the intelligence report at the start names the frigate's flank (esc: -1 north, that is -z, or 1 south)
-      rt.esc=f.z<z0?-1:1;
+      rt.esc=f.z<z0?-1:1; st.objective+=' Intelligence: the frigate holds the '+(rt.esc<0?'north':'south')+' flank.';
       // the Archer lies ahead of the convoy, off the escorts' flank (clear of their sonar and the drones' line) and within reach of the nearer column, and creeps about there
       const aq=station(lead,{ahead:rr(7000,8000),side:-fl*rr(1700,1900)}), wp=[];
       for(let i=0;i<3;i++) wp.push({x:aq.x+rr(-500,500),z:aq.z+rr(-300,300)});
@@ -6273,7 +6273,6 @@ function hud(dt){
   setText(layerEl,'Layer at '+Math.round(st.layer)+' m: you are '+(p.below?'below it':'above it')+(p.mask>=0.3?' · over a shrimp bed':''));
   { const m=navMark(), a=[];
     if(m) a.push(m.label+' '+brgText(m.x,m.z)+', '+far(Math.hypot(m.x-p.x,m.z-p.z)));
-    if(st.mission==='convoy') a.push('intel: frigate on the '+flankOf(st)+' flank');
     if(st.mission==='gate') a.push('tracked '+Math.floor(st.stats.trackedT)+' of '+GV.gate.tracked+' s');
     if(st.mission==='strait'&&st.phase===1&&isFinite(st.clearD)) a.push('nearest frigate '+far(st.clearD)+', get '+far(GV.strait.clear)+' clear');
     if(st.coach) a.push('step '+Math.min(st.coach.step+1,st.coach.total)+' of '+st.coach.total);
