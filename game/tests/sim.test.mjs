@@ -397,7 +397,7 @@ function run(mission, seed, makePlayer, opt) {
   const limit = opt.seconds ? Math.ceil(opt.seconds / STEP) + 2 : Infinity;
   const out = { result: '', t: 0, maxLevel: 0, firstOutT: -1, firstHitTakenT: -1, bad: [], error: null, ev: {} };
   try {
-    const mwait = MISSIONS[mission].wait, wcap = st.timeLimit + (SIM.V.convoy.torps + 1) * SIM.V.torp.life;      // the Convoy waits while an Archer torpedo is running at the time limit; a live Archer can fire again meanwhile, so the wait is bounded by every torpedo it has, each running one torpedo life
+    const mwait = MISSIONS[mission].wait, wcap = st.timeLimit + SIM.V.torp.life + 5;      // the Convoy waits at the time limit only when the Archer is out of action and a torpedo of its is running: at most one torpedo life
     for (let i = 0; i < limit && !st.over && (st.t < st.timeLimit + 1 || (mwait && mwait({ st }) && st.t < wcap)); i++) {
       const inp = player(st); sim.step(STEP, inp);
       for (const e of sim.events) {
@@ -454,7 +454,7 @@ for (const id of want('missions') ? Object.keys(MISSIONS) : []) {
   let ended = 0, nan = 0, threw = 0, rwins = 0, late = 0, rm = 0, rs = 0;
   for (let s = 1; s <= 200; s++) {
     const r = run(id, 1000 + s, randomPlayer, { checkEvery: 300, after: true });
-    if (r.over) ended++; if (r.bad.length) nan++; if (r.error) threw++; if (r.result === 'win') rwins++; if (r.t > r.state.timeLimit + STEP + (MISSIONS[id].wait ? (SIM.V.convoy.torps + 1) * SIM.V.torp.life : 0)) late++;
+    if (r.over) ended++; if (r.bad.length) nan++; if (r.error) threw++; if (r.result === 'win') rwins++; if (r.t > r.state.timeLimit + STEP + (MISSIONS[id].wait ? SIM.V.torp.life + 5 : 0)) late++;
     rm += r.ev.mFire || 0; rs += r.ev.swap || 0;
     for (const k of Object.keys(r.ev)) if (k.indexOf('m:') === 0 || k.indexOf('no:') === 0 || k === 'mFire') mRandom[k] = (mRandom[k] || 0) + r.ev[k];
   }
@@ -2364,6 +2364,16 @@ if (want('convoy-rules')) {
   { const w = armed(5), st = w.st; w.a.out = true; w.t.x = w.t.z = -25000; w.t.life = 1e5; st.t = st.timeLimit - 1; go(w, 30 * 10); const waited = !st.over;
     const mk = routeOf(st); for (const s of convoyShips(st)) s.x = mk.k.x2 + mk.dir * 800; go(w, 30 * 10); const waited2 = !st.over; w.t.life = 0.02; const r = finish(w);
     parts.push([waited && waited2 && r.over && r.result === 'win' && /out of action/.test(r.reason), 'while an Archer torpedo is in the water neither the time limit (' + waited + ') nor the convoy leaving the area (' + waited2 + ') ends the mission; it is won when the torpedo ends (' + r.reason + ')']); }
+  // with the Archer alive a torpedo of its still running at the time limit earns no wait: the mission ends there, lost on time
+  { const w = armed(5), st = w.st; w.t.x = w.t.z = -25000; w.t.life = 1e5; w.a.torps = 0; w.a.x = w.a.z = 30000; w.a.wp = [{ x: 30000, z: 30000 }]; st.t = st.timeLimit - 1; go(w, 30 * 3);
+    parts.push([st.over && st.result === 'lose' && /did not clear the area in time/.test(st.reason) && !w.a.out && st.torps.some(q => q.id === w.t.id) && st.t < st.timeLimit + 1, 'a live Archer with a torpedo running at the time limit: the mission ends there, lost on time (' + st.result + ' at ' + st.t.toFixed(1) + ' of ' + st.timeLimit.toFixed(1) + ' s: ' + st.reason + ')']); }
+  // the Archer's picture of a target follows the nearest convoy ship: one ship 100 m off and another 600 m off, both heard, leaves the picture on the nearer
+  { let worst = 0, n = 0, base = 0;
+    for (const seed of [7, 5, 9, 11]) { const w = world(seed), st = w.st, a = w.a, ms = merchants(st); st.player.x = st.player.z = -30000; a.speed = 0; a.depth = 40; a.torps = 0; a.mode = 'listen'; a.modeT = 1e9;
+      for (const m of convoyShips(st)) { m.speed = 0; m.x = m.z = 20000 + m.id * 3000; } ms[0].x = a.x + 100; ms[0].z = a.z; ms[1].x = a.x - 600; ms[1].z = a.z;
+      for (let i = 0; i < 30 * 40; i++) { ms[0].speed = ms[1].speed = 0; ms[0].x = a.x + 100; ms[0].z = a.z; ms[1].x = a.x - 600; ms[1].z = a.z; w.sim.step(STEP, { throttle: 0, depthCmd: 60 }); w.sim.events.length = 0;
+        const tp = a.tpic; if (tp.base >= 2 && tp.age <= 8) { n++; const dn = Math.hypot(tp.x - ms[0].x, tp.z - ms[0].z), df = Math.hypot(tp.x - ms[1].x, tp.z - ms[1].z); if (dn > df + 100) worst++; base = Math.max(base, tp.base); } } }
+    parts.push([n > 100 && worst === 0, 'the Archer\'s target picture follows the nearest convoy ship (100 m) and not the one 600 m off: in ' + n + ' fresh-picture steps over 4 seeds, ' + worst + ' had it nearer the far ship']); }
   { const w = armed(5), st = w.st; w.a.out = true; w.t.x = w.t.z = -25000; w.t.life = 1e5; go(w, 30 * 5); const waited = !st.over; st.dmg.crush = 1; go(w, 30 * 3);
     parts.push([waited && st.over && st.result === 'lose' && /^Boat lost/.test(st.reason), 'the boat can still be lost while the mission waits for the torpedo (' + st.reason + ')']); }
   // a PLAYER torpedo that strikes a convoy ship: told as a friend hit, no credit, no neutral penalty, and on Hard no neutral ending (the Archer's torpedo above does not touch these counters at all)
@@ -2396,6 +2406,10 @@ if (want('convoy-rules')) {
     for (let i = 0; i < 30 * 40 && !ft; i++) { fb.step(STEP, { throttle: 0, depthCmd: 9, mast: true }); fb.events.length = 0; ft = fs.tracks.find(q => q.mark && q.fr > 0); }
     const w = world(5), st = w.st, p = st.player, m = merchants(st)[0]; let ct = null; for (let i = 0; i < 30 * 40 && !ct; i++) { p.x = m.x; p.z = m.z + 700; p.depth = 9; p.speed = 0; w.sim.step(STEP, { throttle: 0, depthCmd: 9, mast: true }); w.sim.events.length = 0; ct = st.tracks.find(q => q.mark && q.fr > 0 && q.friend); }
     parts.push([!!ft && !ft.friend && ft.fr > 0 && !!ct && ct.fr > 100, 'a periscope fix keeps its range in fr: a hostile frigate in First Blood is not a friend (friend ' + (ft && ft.friend) + ', range ' + (ft && Math.round(ft.fr)) + ' m) and a convoy ship is, with its range intact (' + (ct && Math.round(ct.fr)) + ' m)']); }
+  // an anti-ship missile that hits a convoy ship is a friend hit and no missile hit in the statistics
+  { const w = mWorld(16, { mission: 'convoy', kind: 'merchant', level: 0, range: 5000 }), st = w.st, M = w.tgt; w.exact(); const id = w.fire(1)[0]; w.fly(80);
+    const hit = w.ev.find(e => e.type === 'hit' && e.weapon === 'missile' && e.ship === M.id), S = st.stats;
+    parts.push([!!id && !!hit && !!hit.friend && S.mHit === 0 && S.hits === 0 && S.neutral === 0 && S.out === 0 && st.score === 0, 'a missile that hits a convoy ship is told as a friend hit and counts as no missile hit, hit, neutral or kill (mHit ' + S.mHit + ', hits ' + S.hits + ', hit event ' + (hit ? 'friend ' + hit.friend : 'NOT SEEN') + ')']); }
   // the isThreat rule: the friend's doings are quiet, an Archer or another side's are not
   { const st = createSim({ mission: 'convoy', seed: 5 }).state;
     parts.push([!isThreat({ type: 'contact', fr: 1 }, st) && isThreat({ type: 'contact' }, st) && !isThreat({ type: 'heloLaunch', fr: 1 }, st) && isThreat({ type: 'heloLaunch' }, st) && isThreat({ type: 'homing', side: 2 }, st) && isThreat({ type: 'homing', side: 1 }, st) && !isThreat({ type: 'homing', side: 2, quiet: true }, st),

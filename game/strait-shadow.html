@@ -888,7 +888,7 @@ const V={
   // threatened, they fan out to `fanAhead` and `fan` apart. gap: the least distance between two of them, always kept. speed, turn: the most they make (m/s, rad/s). ping: seconds between pings
   // (staggered: the first ping of slot n comes `first[n]` of the shortest interval in). Air drones fly round the mother ship at `hold` metres; threatened, they sweep out and in between the two `sweep`
   // radii, going round at `spin` and out and in at `swing` (rad/s), at most `air` m/s; sight: how far they see a mast or a surfaced boat; alt: how high (metres).
-  drone:{reach:0.6,ahead:3000,line:1800,fanAhead:3500,fan:3000,gap:1500,speed:7,turn:0.4,ping:[60,90],first:[0.4,0.7,1],hold:1200,sweep:[1500,5000],spin:0.004,swing:0.0105,air:25,sight:1500,alt:80},
+  drone:{reach:0.9,ahead:3000,line:1800,fanAhead:3500,fan:3000,gap:1500,speed:7,turn:0.4,ping:[60,90],first:[0.4,0.7,1],hold:1200,sweep:[1500,5000],spin:0.004,swing:0.0105,air:25,sight:1500,alt:80},
   friend:{max:3,area:7000,near:6000,idR:2000,idT:90,idMast:1.5},      // the friendly picture store holds at most this many pictures; a unit acts on the nearest within `area`; a detection within `near` of a convoy ship threatens it; the identify mark: within idR of an escort, mast up for idMast s, lasts idT s
   convoy:{speed:6.17,hp:2,noise:0.55,turn:0.03,hl:50,hb:7,len:10000,extra:300,torps:6},      // a convoy merchant: 12 kn, one torpedo sinks it; the route is len long and the time limit is its crossing plus extra
   strait:{clear:1800,away:360},
@@ -1292,8 +1292,8 @@ const MISSIONS={
       lane(G,sd*rr(2000,4000),rr(1500,3500),PI/2,rr(2000,4000));
       trawl(G,-sd*rr(2500,4000),rr(1500,3000));
     },
-    // the Archer's torpedoes still in the water when it is put out of action, or any it has fired while the convoy leaves, decide the mission once they have all ended
-    wait(G){ return convoyTorps(G.st); },
+    // the Archer's torpedoes still in the water when it is put out of action, or any it has fired while the convoy leaves, decide the mission once they have all ended; only an Archer put out of action earns the wait at the time limit
+    wait(G){ const a=G.st.ships.find(k=>k.kind==='submarine'); return !!a&&a.out&&convoyTorps(G.st); },
     tick(G){
       const st=G.st; let a=null, lost=false, through=true;
       const mk=st.marks.find(k=>k.kind==='route'), dir=mk.x2>mk.x?1:-1;
@@ -1941,7 +1941,12 @@ function createSim(opts){
         if(s.out) continue;
         hear(s,sinkOf(s));
         // in the Convoy it also listens for the convoy's ships, onto its own picture of a target (tpic): the same hull sonar, each ship as a surface ship of its own noise
-        if(s.tpic) for(const c of st.ships) if(c.convoy&&!c.out) shipSense(s,s.tpic,false,Math.hypot(c.x-s.x,c.z-s.z)||1,1,{x:c.x,z:c.z,depth:6,below:false,noise:c.noise,mast:false,expo:0,mask:0,ship:1},true);
+        // each ship is heard onto a copy of the picture; only the nearest ship's detection of the pass is kept, and not at all when the picture is fresh and clearly nearer than that ship (the Archer goes for the nearest)
+        if(s.tpic){ const tp=s.tpic; let best=null, bd=1e18;
+          for(const c of st.ships) if(c.convoy&&!c.out){ const d=Math.hypot(c.x-s.x,c.z-s.z)||1, sc=Object.assign({},tp); sc.age=-1;
+            shipSense(s,sc,false,d,1,{x:c.x,z:c.z,depth:6,below:false,noise:c.noise,mast:false,expo:0,mask:0,ship:1},true);
+            if(sc.age===0&&d<bd){ bd=d; best=sc; } }
+          if(best&&!(tp.base>=2&&tp.age<=8&&Math.hypot(tp.x-s.x,tp.z-s.z)+tp.err<bd-best.err)) Object.assign(tp,best); }
         continue;
       }
       // the raised mast shows the boat every ship in sight, whatever state it is in
@@ -2256,7 +2261,8 @@ function createSim(opts){
     const Q=V.missile, L=2*s.hl, sg=L*(Q.spread[0]+Q.spread[1]*Math.abs(Math.cos(wrap(m.h-s.h))))*(m.pop?0.5:1);
     const off=clamp(gauss()*sg,-s.hl,s.hl), edge=L*(0.5-Q.ends), where=off>edge?'fore':off<-edge?'aft':'mid';
     const gun=where==='fore'&&s.kind==='frigate'&&!s.out&&s.gun; if(gun) s.gun=false;
-    st.stats.mHit++; m.done='hit';
+    if(!s.convoy) st.stats.mHit++;      // a hit on a ship of the convoy is no hit in the statistics
+    m.done='hit';
     hitShip(s,{id:m.id,x:m.x,z:m.z,depth:0,h:m.h},true,where==='mid'?Q.mid:Q.end,{weapon:'missile',where:where,off:off,gun:gun,want:m.target,pop:m.pop});
   }
   // One step of a missile's flight. False when it is over.
