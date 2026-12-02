@@ -1945,7 +1945,7 @@ function createSim(opts){
         continue;
       }
       // the raised mast shows the boat every ship in sight, whatever state it is in
-      if(p.mast&&p.mastT>=1.5&&d<V.mast.see){ s.seenT=st.t+2.5; if(!s.sighted){ s.sighted=true; emit('sighted',{ship:s.id,kind:s.kind,x:s.x,z:s.z}); } }
+      if(p.mast&&p.mastT>=1.5&&d<V.mast.see){ s.seenT=st.t+2.5; if(!s.sighted){ s.sighted=true; const se={ship:s.id,kind:s.kind,x:s.x,z:s.z}; if(s.convoy) se.fr=1; emit('sighted',se); } }
       if(s.out||!hunts(s)) continue;
       hear(s,sinkOf(s));
     }
@@ -2669,7 +2669,7 @@ function createSim(opts){
       k.mark=k.markT>st.t;
       if(!heard) mb=brg(p.x,p.z,k.fx,k.fz);
       C.push({kind:k.mark&&s.kind==='hulk'?'hulk':'ship',cls:g.cls,id:s.id,brg:mb,sig:sig,range:k.mark?Math.hypot(k.fx-p.x,k.fz-p.z):0,ident:s.ident,shaft:g.shaft,blades:g.blades});
-      if(s.convoy&&s.ident>=1){ C[C.length-1].fr=1; k.fr=1; }      // a classified ship of the convoy is shown as a friend
+      if(s.convoy&&s.ident>=1){ C[C.length-1].friend=1; k.friend=1; }      // a classified ship of the convoy is shown as a friend
       k.cls=g.cls; k.ident=s.ident; k.shaft=g.shaft; k.blades=g.blades; k.brg=mb; k.age=0;
       // a classified submarine: from how its sound arrives, a rough note of whether it is above or below the layer (never its depth)
       if(sub&&g.cls&&heard) k.layer=s.depth>st.layer?'below':'above';
@@ -2998,7 +2998,7 @@ function createSim(opts){
     const L=V.light, qs=subsFor(sideOf(t));
     if(t.phase==='chute'){
       t.st+=dt; t.vy-=9.8*dt; if(t.st>0.5) t.vy+=(-7-t.vy)*(1-Math.exp(-dt*3)); t.alt+=t.vy*dt;
-      if(t.alt<=0){ t.alt=0; t.depth=1; t.phase='search'; t.st=0; t.speed=5; emit('splash',{id:t.id,x:t.x,z:t.z}); }
+      if(t.alt<=0){ t.alt=0; t.depth=1; t.phase='search'; t.st=0; t.speed=5; const se={id:t.id,x:t.x,z:t.z}; if(t.side===2) se.fr=1; emit('splash',se); }
       return true;
     }
     t.life-=dt; t.st+=dt; t.speed=Math.min(L.speed,t.speed+5*dt);
@@ -3014,7 +3014,7 @@ function createSim(opts){
       t.run=Math.max(t.run,22)+L.sink*dt; wantD=t.run;
       if(tg){ t.phase='home'; t.lock=tg.ref; emit('homing',homeOf(t,tg,{id:t.id,side:t.side,decoy:tg.ref>0})); }
     }else if(!tg){
-      emit('lostLock',{id:t.id,decoy:t.lock>0}); t.phase='search'; t.st=6; t.run=t.depth; t.lock=0;
+      const le={id:t.id,decoy:t.lock>0}; if(t.side===2) le.fr=1; emit('lostLock',le); t.phase='search'; t.st=6; t.run=t.depth; t.lock=0;
     }else{
       if(tg.ref!==t.lock){ t.lock=tg.ref; emit('homing',homeOf(t,tg,{id:t.id,side:t.side,decoy:tg.ref>0})); }
       // it leads a submarine by its course and speed; a noisemaker does not move
@@ -3029,7 +3029,7 @@ function createSim(opts){
       if(q===st.player){ if(Math.abs(rx*c-rz*sn)<36&&Math.hypot(rx*sn+rz*c,t.depth-q.depth)<5){ boatHit(t,rx*c-rz*sn); return false; } }
       else if(Math.abs(rx*c-rz*sn)<q.hl&&Math.abs(rx*sn+rz*c)<q.hb&&Math.abs(t.depth-q.depth)<q.hh){ hitShip(q,t,false); return false; }
     }
-    if(t.life<=0){ emit('torpEnd',{id:t.id,side:t.side,x:t.x,z:t.z,depth:t.depth}); return false; }
+    if(t.life<=0){ const e={id:t.id,side:t.side,x:t.x,z:t.z,depth:t.depth}; if(t.side===2) e.fr=1; emit('torpEnd',e); return false; }
     return true;
   }
 
@@ -3192,7 +3192,7 @@ function createSim(opts){
       if(tr.base>=3&&tr.fixAge<8&&s.tubeCd<=0&&!lightFull(sideOf(s))&&Math.hypot(tr.x-s.x,tr.z-s.z)<S.torpRange){
         const b=brg(s.x,s.z,tr.x,tr.z);
         const t=addTorp({side:sideNo(s),phase:'transit',x:s.x+Math.cos(b)*20,z:s.z-Math.sin(b)*20,depth:1,h:b,speed:5,life:S.torpLife*D.life,spin:rng()<0.5?1:-1,tx:tr.x,tz:tr.z});
-        s.tubeCd=S.torpGap; st.stats.drops++; emit('shipFire',{ship:s.id,id:t.id,x:t.x,z:t.z});
+        s.tubeCd=S.torpGap; st.stats.drops++; emit('shipFire',fromFriend({ship:s.id,id:t.id,x:t.x,z:t.z},s));
       }
       // active sonar, once it is searching an area or tracking; a ship on guard pings all the time on a short-range setting.
       // Below the layer the pings reach only half as far. One ping can find each submarine it hunts; the boat hears it as it hears any other.
@@ -3360,7 +3360,7 @@ function createSim(opts){
     const p=st.player, b={id:st.nextId++,x:h.x,z:h.z,life:V.buoy.life,known:Math.hypot(p.x-h.x,p.z-h.z)<2500};
     if(unitSide(h)==='friend') b.ship=h.ship;
     if(st.buoys.length>=V.buoy.max) st.buoys.shift();
-    st.buoys.push(b); emit('buoy',{id:b.id,x:b.x,z:b.z,known:b.known});
+    st.buoys.push(b); emit('buoy',fromFriend({id:b.id,x:b.x,z:b.z,known:b.known},h));
   }
   function stepHelo(h,dt,tr){
     tr=tr||st.enemy; const H=V.helo, s=shipById(h.ship), reach=H.alt+st.layer+H.below; h.pt+=dt;
@@ -3383,7 +3383,7 @@ function createSim(opts){
         if(h.task==='attack'){
           if(L<25){
             const t=addTorp({side:sideNo(h),phase:'chute',x:h.x,z:h.z,alt:h.alt-1.5,h:h.h,life:V.light.life*D.life,spin:rng()<0.5?1:-1});
-            h.torps--; h.dropCd=18; st.stats.drops++; emit('drop',{id:t.id,x:t.x,z:t.z,alt:t.alt}); nextTask(h,tr);
+            h.torps--; h.dropCd=18; st.stats.drops++; emit('drop',fromFriend({id:t.id,x:t.x,z:t.z,alt:t.alt},h)); nextTask(h,tr);
           }
         }else if(L<8&&Math.abs(h.alt-h.need)<2){ h.phase='lower'; h.pt=0; }
       } break;
@@ -3539,8 +3539,8 @@ const ALL_IDS=Object.keys(SIM.MISSIONS), isMission=m=>typeof m==='string'&&ALL_I
 const ENDLESS=m=>!!SIM.MISSIONS[m].endless, MISSION_IDS=ALL_IDS.filter(m=>!ENDLESS(m)), PATROL=ALL_IDS.filter(ENDLESS)[0];
 const CLS={frigate:'Frigate',mrcv:'Combat vessel',cargo:'High-value ship',merchant:'Merchant',fishing:'Fishing boat',hulk:'Hulk',bio:'Biologic',submarine:'Submarine'}, NEUTRAL={merchant:1,fishing:1}, LETTER={frigate:'F',mrcv:'V',cargo:'H',merchant:'M',fishing:'B',submarine:'S'};
 // the Duel: the rough note on a classified submarine of which side of the layer it was heard on
-// a ship of the convoy, once classified, carries fr: it is a friend and neither a neutral nor a hostile. calm: neither hostile nor unknown (hold fire). tagOf: the word after the class.
-const calm=o=>!!o&&(!!o.fr||!!NEUTRAL[o.cls]), tagOf=o=>o.fr?' \u00b7 friendly':NEUTRAL[o.cls]?' \u00b7 neutral':'', C_FRIEND='#7fb0e6', C_FRIEND_RGB='127,176,230';
+// a ship of the convoy, once classified, carries friend: it is a friend and neither a neutral nor a hostile. calm: neither hostile nor unknown (hold fire). tagOf: the word after the class.
+const calm=o=>!!o&&(!!o.friend||!!NEUTRAL[o.cls]), tagOf=o=>o.friend?' \u00b7 friendly':NEUTRAL[o.cls]?' \u00b7 neutral':'', C_FRIEND='#7fb0e6', C_FRIEND_RGB='127,176,230';
 const layerNote=c=>c&&c.layer?' \u00b7 '+c.layer+' the layer':'';
 const clsName=c=>CLS[c]||'Unknown contact';
 // sea life: what each kind is called, and what it sounds like once listening has worked it out. Until then a pod is shown exactly as an unknown ship is.
@@ -6120,7 +6120,7 @@ const mainContact=()=>{ let b=null, bw=-1, sel=null; for(const c of G.st.contact
 function shownContact(){
   const c=mainContact(); if(!G.sel||(c&&c.id===G.sel)) return c;
   const k=trackOf(G.sel); if(!k) return c;
-  return {kind:G.st.btracks.indexOf(k)>=0?'bio':'ship',cls:k.cls,bio:k.bio,id:k.id,brg:k.brg,sig:0,range:0,ident:k.ident,shaft:k.shaft,blades:k.blades,lost:true,age:k.age};
+  return {kind:G.st.btracks.indexOf(k)>=0?'bio':'ship',cls:k.cls,bio:k.bio,id:k.id,brg:k.brg,sig:0,range:0,ident:k.ident,shaft:k.shaft,blades:k.blades,friend:k.friend,lost:true,age:k.age};
 }
 function nextContact(){
   const a=G.st.contacts.filter(tracked).sort((x,y)=>compass(x.brg)-compass(y.brg));
@@ -6286,7 +6286,7 @@ function hud(dt){
   // the sound signature of that contact: what listening has worked out so far
   if(ship){
     const id=ship.ident||0, bio=ship.kind==='bio', stopped=!bio&&id>=0.35&&!ship.shaft;
-    setText(sgCls,ship.cls==='bio'?'Biologic · '+BIO[ship.bio]:ship.cls?CLS[ship.cls]+tagOf(ship)+layerNote(ship):'Unknown'); setClass(sgCls,!ship.cls?'':ship.cls==='bio'?'bio':ship.fr?'friend':NEUTRAL[ship.cls]?'neutral':ship.cls==='hulk'?'':'hostile');
+    setText(sgCls,ship.cls==='bio'?'Biologic · '+BIO[ship.bio]:ship.cls?CLS[ship.cls]+tagOf(ship)+layerNote(ship):'Unknown'); setClass(sgCls,!ship.cls?'':ship.cls==='bio'?'bio':ship.friend?'friend':NEUTRAL[ship.cls]?'neutral':ship.cls==='hulk'?'':'hostile');
     setStyle(sgFill,'width',(clamp(id,0,1)*100).toFixed(0)+'%');
     // sea life has no machinery to hear: no shaft rate ever shows, only sounds that come and go
     setClass(sgTxt.parentNode,bio&&id>=0.35?'sgrow two':'sgrow');   // the line for sea life is longer, and may take two rows
@@ -6304,7 +6304,7 @@ function hud(dt){
     setText(sBrg,'Bearing '+pad3(Math.round(compass(look))%360)+' · '+(Math.abs(rd)<2?'dead ahead':Math.abs(rd)+'° to '+(rd>0?'starboard':'port')));
     let best=null, bo=0.13;
     for(const q of st.tracks){ if(!q.mark) continue; const o=Math.abs(wrap(SIM.bearing(p.x,p.z,q.fx,q.fz)-look)); if(o<bo){ bo=o; best=q; } }
-    setText(sTgt,best?(best.cls==='hulk'?'Target hulk':CLS[best.cls]||'Ship')+(NEUTRAL[best.cls]?' (neutral)':'')+(best.out?', out of action':'')+' · range '+Math.round(best.fr/10)*10+' m':p.mastT<1.5?'Mast rising':'');
+    setText(sTgt,best?(best.cls==='hulk'?'Target hulk':CLS[best.cls]||'Ship')+(best.friend?' (friendly)':NEUTRAL[best.cls]?' (neutral)':'')+(best.out?', out of action':'')+' · range '+Math.round(best.fr/10)*10+' m':p.mastT<1.5?'Mast rising':'');
     setStyle(sFill,'width',(p.expo*100).toFixed(0)+'%'); setClass(sFill,p.expo<0.35?'':p.expo<0.7?'mid':'loud'); setText(sTag,p.expo<0.35?'Low':p.expo<0.7?'Rising':'High');
   }
   if(briefEl.style.maxWidth!==briefMax) briefEl.style.maxWidth=briefMax;
@@ -6331,7 +6331,7 @@ function tableHud(st,p,hd){
   const show=!!(t||c); if(tbCon.hidden===show) tbCon.hidden=!show;
   if(show){
     const cls=c?c.cls:t.cls, life=cls==='bio', bio=c?c.bio:t.bio, stale=!c&&t.age>2, id=c?c.ident||0:0;
-    setText(tbConKids[0],life?'Biologic \u00b7 '+BIO[bio]:cls?CLS[cls]+tagOf(c||t)+layerNote(c||t):'Unknown'); setClass(tbConKids[0],!cls?'':life?'bio':(c||t).fr?'friend':NEUTRAL[cls]?'neutral':cls==='hulk'?'':'hostile');
+    setText(tbConKids[0],life?'Biologic \u00b7 '+BIO[bio]:cls?CLS[cls]+tagOf(c||t)+layerNote(c||t):'Unknown'); setClass(tbConKids[0],!cls?'':life?'bio':(c||t).friend?'friend':NEUTRAL[cls]?'neutral':cls==='hulk'?'':'hostile');
     setText(tbConKids[1],'Bearing '+hdgText(c?c.brg:t.brg)+(stale?(cls==='hulk'?' \u00b7 last seen ':' \u00b7 last heard ')+t.age+' s ago':''));
     { const q=t?t.sol:null; setText(tbConKids[2],(c&&c.range>0?'Range '+Math.round(c.range/10)*10+' m':q&&q.r!==null?'Range '+Math.round(q.r/10)*10+' m ± '+Math.max(10,Math.round(q.rs/10)*10):'Range not known yet')+(t&&t.out?' · out of action':'')); }
     setText(tbConKids[3],!c||life||cls==='hulk'||id<0.35?'':c.shaft?'Shaft '+c.shaft+' rpm \u00b7 '+(c.blades?c.blades+' blades':'blades ?'):'No shaft turning');
@@ -6456,9 +6456,9 @@ function drawRing(){
       // a fix puts a solid dot inside the ring; a range from a solution graded Fair or better puts a hollow one there; otherwise the dot sits on the rim
       const tk=trackOf(k.id), est=!(k.range>0)&&!!tk&&tk.sol.fit&&tk.sol.r!==null&&tk.sol.g>=2, d=k.range>0?k.range:est?tk.sol.r:0;
       const q=d>0?pt(rel,clamp(d/4000,0.1,1)*R0):rim, r=(3+4*clamp(Math.sqrt(k.sig),0,1))*dpr;
-      g.strokeStyle=life?'rgba('+C_BIO_RGB+',0.4)':k.fr?'rgba('+C_FRIEND_RGB+',0.45)':NEUTRAL[k.cls]?'rgba(163,188,189,0.4)':'rgba(255,194,71,0.45)'; g.lineWidth=dpr; g.beginPath(); g.moveTo(c,c); g.lineTo(rim[0],rim[1]); g.stroke();
+      g.strokeStyle=life?'rgba('+C_BIO_RGB+',0.4)':k.friend?'rgba('+C_FRIEND_RGB+',0.45)':NEUTRAL[k.cls]?'rgba(163,188,189,0.4)':'rgba(255,194,71,0.45)'; g.lineWidth=dpr; g.beginPath(); g.moveTo(c,c); g.lineTo(rim[0],rim[1]); g.stroke();
       // amber: unknown or hostile; grey: a known neutral; lilac, and a pointed leaf shape of its own: sea life. The letter is the class once it is known, and the white ring marks the contact the read-outs talk about.
-      const rr=est?Math.max(r,4*dpr):life?Math.max(r,3.6*dpr):r, col=life?C_BIO:k.fr?C_FRIEND:NEUTRAL[k.cls]?'#a3bcbd':'#ffc247', lt=life?'':k.cls?LETTER[k.cls]||'':'?';
+      const rr=est?Math.max(r,4*dpr):life?Math.max(r,3.6*dpr):r, col=life?C_BIO:k.friend?C_FRIEND:NEUTRAL[k.cls]?'#a3bcbd':'#ffc247', lt=life?'':k.cls?LETTER[k.cls]||'':'?';
       g.fillStyle=col; g.strokeStyle=col; g.lineWidth=2*dpr; g.beginPath(); if(life) leaf(g,q[0],q[1],rr*1.5,-rel-HALF); else if(k.cls==='cargo') g.rect(q[0]-rr,q[1]-rr,rr*2,rr*2); else g.arc(q[0],q[1],rr,0,TAU); if(est) g.stroke(); else g.fill();
       // a school of fish is a wide sound, not a point: an arc along the rim
       if(life&&k.blur>0.05){ g.lineWidth=2.5*dpr; g.beginPath(); g.arc(c,c,R0,-rel-HALF-0.16,-rel-HALF+0.16); g.stroke(); }
@@ -6552,8 +6552,8 @@ function drawMap(){
   // Sea life is plotted the same way. Until it is classified it is drawn exactly as an unknown ship is; after that it has a colour and a marker of its own.
   TB.hits.length=0;
   for(let ti=0, nt=st.tracks.length+st.btracks.length;ti<nt;ti++){
-    const t=ti<st.tracks.length?st.tracks[ti]:st.btracks[ti-st.tracks.length], life=t.cls==='bio', rgb=life?C_BIO_RGB:'255,194,71', live=life?C_BIO:'#ffc247';
-    const name=life?'Biologic: '+BIO[t.bio]:(CLS[t.cls]||'Unknown')+(t.fr?' (friendly)':NEUTRAL[t.cls]?' (neutral)':'')+(t.layer?', '+t.layer+' the layer':''), stale=t.age>2, q=t.sol, firm=q.fit&&q.r!==null, x=X(t.x), y=Y(t.z);
+    const t=ti<st.tracks.length?st.tracks[ti]:st.btracks[ti-st.tracks.length], life=t.cls==='bio', rgb=life?C_BIO_RGB:t.friend?C_FRIEND_RGB:'255,194,71', live=life?C_BIO:t.friend?C_FRIEND:'#ffc247';
+    const name=life?'Biologic: '+BIO[t.bio]:(CLS[t.cls]||'Unknown')+(t.friend?' (friendly)':NEUTRAL[t.cls]?' (neutral)':'')+(t.layer?', '+t.layer+' the layer':''), stale=t.age>2, q=t.sol, firm=q.fit&&q.r!==null, x=X(t.x), y=Y(t.z);
     g.lineWidth=1;
     for(const l of t.lines){ const al=(life?0.25:0.4)*Math.max(0.15,1-(st.t-l.t)/130); g.strokeStyle='rgba('+rgb+','+al.toFixed(2)+')'; g.beginPath(); g.moveTo(X(l.x),Y(l.z)); g.lineTo(X(l.x+Math.cos(l.b)*out),Y(l.z-Math.sin(l.b)*out)); g.stroke(); }
     if(!stale){ g.strokeStyle='rgba('+rgb+','+(life?0.6:0.9)+')'; g.lineWidth=1.5; g.beginPath(); g.moveTo(bx,by); g.lineTo(bx+Math.cos(t.brg)*out*k,by-Math.sin(t.brg)*out*k); g.stroke(); }
@@ -6790,7 +6790,7 @@ const OPENING_TABLE={gate:'The exit zone is to the north, past the line the frig
 const flankOf=st=>{ const m=st.marks.find(k=>k.kind==='route'); return m&&m.esc<0?'north':'south'; };
 const shipName=kind=>kind==='hulk'?'hulk':kind==='mrcv'?'Victory-class combat vessel':kind==='cargo'?'high-value ship':kind==='merchant'?'merchant ship':kind==='fishing'?'fishing boat':kind==='submarine'?'submarine':'frigate';
 // a ship as the captain knows it: by its class once sonar or the periscope has classified it, otherwise only as a ship
-function knownShip(id,neutral){ const c=G.st.contacts.find(q=>q.id===id), k=trackOf(id), cls=(c&&c.cls)||(k&&k.cls), fr=(c&&c.fr)||(k&&k.fr); return cls&&cls!=='bio'?(fr?'a friendly ':NEUTRAL[cls]?'a neutral ':'the ')+shipName(cls):'a ship you have not identified'; }
+function knownShip(id,neutral){ const c=G.st.contacts.find(q=>q.id===id), k=trackOf(id), cls=(c&&c.cls)||(k&&k.cls), fr=(c&&c.friend)||(k&&k.friend); return cls&&cls!=='bio'?(fr?'a friendly ':NEUTRAL[cls]?'a neutral ':'the ')+shipName(cls):'a ship you have not identified'; }
 function onEvent(e){
   const st=G.st, p=st.player, x=(e.x||0)-RS.ox, z=(e.z||0)-RS.oz, d=Math.hypot(x,z);
   switch(e.type){
@@ -6868,7 +6868,7 @@ function onEvent(e){
     case 'restock': say('One more torpedo has been readied.',0,4); break;
     case 'shipEvade': say('The frigate has heard your torpedo and is turning away.',0,4); break;
     case 'shipDecoy': say('The frigate has dropped a noisemaker. Watch the seeker view: reject a lock that reads stationary, no machinery.',1,5); break;
-    case 'shipFire': splash(x,z,60,6,1.2); sfxAlarm(); say('The frigate has fired a torpedo, bearing '+brgText(e.x,e.z)+'! Noisemaker, turn away, go deep.',2,6); break;
+    case 'shipFire': splash(x,z,60,6,1.2); if(e.fr) break; sfxAlarm(); say('The frigate has fired a torpedo, bearing '+brgText(e.x,e.z)+'! Noisemaker, turn away, go deep.',2,6); break;
     case 'homing':
       // a torpedo that is not the boat's says what it locked on to (on); one the boat cannot hear yet (quiet) is not told at all
       if(e.on){ if(e.quiet) break; if(e.on==='you'){ sfxAlarm(); say('A torpedo has locked on to you! Release a noisemaker, turn away and go deep.',2,6); } else say('A torpedo is homing on '+(e.on==='pod'?'sea life':e.on==='neutral'&&!e.kind?'a ship you have not identified':e.on==='neutral'?'a neutral '+shipName(e.kind):'a ship')+'.',1,4); break; }
@@ -6880,7 +6880,7 @@ function onEvent(e){
       break;
     // a lock on a noisemaker is announced exactly as a lock on a ship is: what the seeker view says of the lock is the only clue
     case 'fooled': if(e.foe){ if(!e.quiet) say('The torpedo has gone for a noisemaker.',1,4); break; } say('Your torpedo has a lock and is homing. The seeker view shows what it hears.',0,3.5); break;
-    case 'lostLock': say(e.decoy?'The torpedo has lost the noisemaker and is searching again.':'The torpedo has lost you.',1,4); break;
+    case 'lostLock': if(e.fr) break; say(e.decoy?'The torpedo has lost the noisemaker and is searching again.':'The torpedo has lost you.',1,4); break;
     case 'decoy':
       sfxNoise(0.9,900,260,0.22,'decoy');
       for(let k=0;k<70;k++) emit(x+rnd(-1,1),RS.depth-e.depth+rnd(-0.5,0.5),z+rnd(-1,1),rnd(-2,2),rnd(0.5,3),rnd(-2,2),rnd(1,2.6),0.8,0.97,1);
@@ -6898,13 +6898,13 @@ function onEvent(e){
       if(e.up) say('Mast up: a fix on every ship in sight. It can be seen, so keep the look short.',1,4);
       else{ if(G.mastUp){ G.mastUp=false; input.mast=false; if(G.scope) setScope(false); else wideView(); say('Too deep: the mast is down.',1,3); } else say('Mast down.',0,2); }
       break;
-    case 'sighted': say((e.kind==='hulk'?'Target hulk':(CLS[e.kind]||'Ship')+(NEUTRAL[e.kind]&&!SIM.MISSIONS[G.st.mission].convoy?' (neutral)':''))+' in sight, bearing '+brgText(e.x,e.z)+'.',0,4); break;
+    case 'sighted': say((e.kind==='hulk'?'Target hulk':(CLS[e.kind]||'Ship')+(e.fr?' (friendly)':NEUTRAL[e.kind]?' (neutral)':''))+' in sight, bearing '+brgText(e.x,e.z)+'.',0,4); break;
     case 'mastSeen': mastSayT=st.t; sfxTone(620,0.5,0.14); say('Your mast has been seen by the '+(e.by==='helo'?'helicopter':e.by==='drone'?'drone':'frigate')+'! Lower it and go deep.',2,5); break;
-    case 'buoy': if(d<1500) splash(x,z,26,3.5,0.7); if(e.known&&st.t-buoySayT>30){ buoySayT=st.t; say('Sonobuoy in the water, bearing '+brgText(e.x,e.z)+'. Stay quiet near it.',1,4); } break;
+    case 'buoy': if(d<1500) splash(x,z,26,3.5,0.7); if(!e.fr&&e.known&&st.t-buoySayT>30){ buoySayT=st.t; say('Sonobuoy in the water, bearing '+brgText(e.x,e.z)+'. Stay quiet near it.',1,4); } break;
     case 'coach': sfxTone(880,0.25,0.1); say(COACH[e.key]?COACH[e.key]():'',1,12); layout(); break;
-    case 'torpEnd': if(e.quiet) break; say(e.side===1?'The enemy torpedo has run out of fuel.':'Your torpedo ran out of fuel without a hit.',e.side===1?1:0,4); break;
-    case 'drop': say('The helicopter has dropped a torpedo, bearing '+brgText(e.x,e.z)+'!',2,4); break;
-    case 'splash': splash(x,z,90,9,1.5); sfxAlarm(); say('Torpedo in the water, bearing '+brgText(e.x,e.z)+'! Go deep and stay quiet.',2,6); break;
+    case 'torpEnd': if(e.quiet||e.fr) break; say(e.side===1?'The enemy torpedo has run out of fuel.':'Your torpedo ran out of fuel without a hit.',e.side===1?1:0,4); break;
+    case 'drop': if(e.fr) break; say('The helicopter has dropped a torpedo, bearing '+brgText(e.x,e.z)+'!',2,4); break;
+    case 'splash': splash(x,z,90,9,1.5); if(e.fr) break; sfxAlarm(); say('Torpedo in the water, bearing '+brgText(e.x,e.z)+'! Go deep and stay quiet.',2,6); break;
     case 'playerHit': blast(x,RS.depth-e.depth,z,0); boom(0); SHAKE=1.6; subK=1; say('Torpedo hit in the '+GV.dmg.names[e.sec]+'! Go shallower, keep some speed, and send the team ('+(touchMode()?'tap the damage picture':'key '+(e.sec+1))+').',2,6); break;
     case 'ground':
       if(e.scrape){ sfxNoise(0.8,60,40,0.2,'ground'); say('Scraped the seabed. No harm at this speed.',1,3); break; }
@@ -7051,11 +7051,11 @@ const KEYMAP={KeyW:'faster',ArrowUp:'faster',KeyS:'slower',ArrowDown:'slower',Ke
 const playing=()=>G.running&&!G.paused&&!G.st.over;
 function fireWarn(){
   // a shot aimed by fire control is judged by its target, and then by what lies along the course it will be given; a shot along the bow by what lies ahead
-  const st=G.st, m=G.sim.plan(G.sel,input.launch,input.enable,input.runDepth), k=m.aimed?trackOf(G.sel):null; let unk=false, neu='', life='';
-  const see=(cls,bio)=>{ if(!cls) unk=true; else if(cls==='bio') life=bio; else if(NEUTRAL[cls]) neu=cls; };
-  if(k){ see(k.cls,k.bio); if(neu||life||unk) return neu?'Hold fire: the target is a neutral '+shipName(neu)+'. Press Fire again to shoot anyway.':life?'Hold fire: the target is sea life ('+BIO[life]+'). Press Fire again to shoot anyway.':'The target is not classified. Press Fire again to shoot anyway.'; }
-  for(const c of st.contacts){ if((c.kind!=='ship'&&c.kind!=='bio')||(k&&c.id===k.id)||Math.abs(wrap(c.brg-m.h))>0.44) continue; see(c.cls,c.bio); }
-  return neu?'Hold fire: the '+shipName(neu)+' ahead is neutral. Press Fire again to shoot anyway.':life?'Hold fire: that is sea life ahead ('+BIO[life]+'). Press Fire again to shoot anyway.':unk?'The contact ahead is not classified. Press Fire again to shoot anyway.':'';
+  const st=G.st, m=G.sim.plan(G.sel,input.launch,input.enable,input.runDepth), k=m.aimed?trackOf(G.sel):null; let unk=false, neu='', life='', fri='';
+  const see=(cls,bio,friend)=>{ if(!cls) unk=true; else if(friend) fri=cls; else if(cls==='bio') life=bio; else if(NEUTRAL[cls]) neu=cls; };
+  if(k){ see(k.cls,k.bio,k.friend); if(fri||neu||life||unk) return fri?'Hold fire: the target is a friendly '+shipName(fri)+'. Press Fire again to shoot anyway.':neu?'Hold fire: the target is a neutral '+shipName(neu)+'. Press Fire again to shoot anyway.':life?'Hold fire: the target is sea life ('+BIO[life]+'). Press Fire again to shoot anyway.':'The target is not classified. Press Fire again to shoot anyway.'; }
+  for(const c of st.contacts){ if((c.kind!=='ship'&&c.kind!=='bio')||(k&&c.id===k.id)||Math.abs(wrap(c.brg-m.h))>0.44) continue; see(c.cls,c.bio,c.friend); }
+  return fri?'Hold fire: the '+shipName(fri)+' ahead is friendly. Press Fire again to shoot anyway.':neu?'Hold fire: the '+shipName(neu)+' ahead is neutral. Press Fire again to shoot anyway.':life?'Hold fire: that is sea life ahead ('+BIO[life]+'). Press Fire again to shoot anyway.':unk?'The contact ahead is not classified. Press Fire again to shoot anyway.':'';
 }
 // Stage J: the weapon the next shot uses
 function setWeapon(w){
@@ -7093,7 +7093,7 @@ function act(a){
   else if(a==='fire'){
     // Missile chosen: the simulation's launch gate answers, and says why when it refuses. A neutral or unclassified target still takes a second press.
     if(input.weapon===1){
-      const k=trackOf(G.sel), now=performance.now(), w=!G.sim.gate(G.sel,input.route).ok||!k?'':NEUTRAL[k.cls]?'Hold fire: the target is a neutral '+shipName(k.cls)+'. Press Fire again to shoot anyway.':!k.cls?'The target is not classified. Press Fire again to shoot anyway.':'';
+      const k=trackOf(G.sel), now=performance.now(), w=!G.sim.gate(G.sel,input.route).ok||!k?'':k.friend?'Hold fire: the target is a friendly '+shipName(k.cls)+'. Press Fire again to shoot anyway.':NEUTRAL[k.cls]?'Hold fire: the target is a neutral '+shipName(k.cls)+'. Press Fire again to shoot anyway.':!k.cls?'The target is not classified. Press Fire again to shoot anyway.':'';
       if(w&&!(now<G.confirmT)){ G.confirmT=now+4000; say(w,1,4); } else{ G.confirmT=0; input.fire=true; }
     }
     else if(p.readyT<=0&&p.readyM>0) input.fire=true;      // the simulation refuses: only missiles are loaded
