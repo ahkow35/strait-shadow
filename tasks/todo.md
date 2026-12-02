@@ -11,7 +11,7 @@ Stage 1 (the Duel) is done: PRs #2 and #3, and later the capsule launch look in 
 
 ## PR 1: every hunter, weapon and picture takes its side and its target as parameters (structural only, no new behaviour)
 
-claimed-by: stage 2 convoy plan 2026-12-01
+PR #7
 
 Today every sensor rule, picture, hunting decision and enemy weapon assumes two things: the hunter is the opfor side, and the hunted thing is the player's boat. They read the boat's position, noise, depth, layer side, mast and exposure straight from the player record. They also read the one shown picture (`st.enemy`) for every decision. The Convoy needs a friendly side that hunts *any* submarine, the Archer included, with the same rules.
 
@@ -52,7 +52,7 @@ Today every sensor rule, picture, hunting decision and enemy weapon assumes two 
 
 ## PR 2: the MRCV, its drones and the friendly-picture store (built after PR 1 merges)
 
-claimed-by: stage 2 convoy session 2026-12-01
+PR #8
 
 - **The friendly-picture store**, created only by a mission that has a convoy:
   - up to 3 pictures, none of them with an identity;
@@ -97,6 +97,8 @@ claimed-by: stage 2 convoy session 2026-12-01
 - **Unchanged:** the byte-for-byte test still passes, because no existing mission creates any of this.
 
 ## PR 3: the Convoy mission and the friendly side's behaviour (built after PR 2 merges)
+
+PR #9
 
 1. **The convoy (design 8.1).**
    - Five merchants in two columns at about 12 kn, with the frigate (and its helicopter) and the MRCV on the flanks.
@@ -153,6 +155,7 @@ claimed-by: stage 2 convoy session 2026-12-01
   - if none does, it is a win. A ship it only damages is not sunk, so that is still a win.
   - While waiting, the time limit and the convoy leaving the area do not end the mission; the outcome of the last torpedoes decides it.
   - The boat can still be hit by them and lost while waiting; that is a loss, as always.
+- **Intelligence report (the owner's call, 2026-12-02):** the mission tells the player which flank the escort frigate holds, in the opening message and in the objective. Without it, a scripted player that had to work the flank out by listening won 25% of 40 seeds, against a pass mark of 50%.
 - **Convoy leaves the area:** every convoy ship still in action has crossed the route's end line. That is a win if none is sunk, and if no Archer torpedo is still in the water.
 - **Win credit (my call):** the Archer out of action before any convoy ship is sunk is a win, whoever's weapon did it, once its last torpedoes have ended without sinking a convoy ship (see above). A kill by a weapon that is not the boat's adds no score and no hit to the statistics.
 - **Inside a friendly search area:** the boat's true position is within the drawn radius of a friendly picture at level 2 or better.

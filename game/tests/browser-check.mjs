@@ -15,6 +15,7 @@
 //   node game/tests/browser-check.mjs stagek    1280x800 and 390x844: the Duel. Silent Hunt on the title, the Archer drawn at its depth (its own model, never a frigate), the Search depth row and the Deep suggestion, the layer note, the hidden hunt, the Archer out of action, Help (about 2 minutes)
 //   node game/tests/browser-check.mjs stagel    1280x800 and 390x844: the MRCV and its drones (the Convoy plan, PR 2). An MRCV with three surface and two air drones put in by a test hook: each drawn with its own model (never a frigate), near and far, the MRCV's size and mast within the sim's table, and the drones' sizes on screen (about 2 minutes)
 //   node game/tests/browser-check.mjs stagef    1280x800 and the phone: every mission open from the start; sea life as sonar contacts, the Biologic class, the fire confirm, the map, shrimp beds, the outside camera, detail by distance, sounds (about 3 minutes)
+//   node game/tests/browser-check.mjs stagem2   1280x800 and 390x844: the Convoy (the plan, PR 3). The Convoy on the title, its opening line, the convoy drawn with models of its own, the friendly picture on the plot in the soft blue, a friend contact, Help (about 2 minutes)
 // Several can be given at once, separated by commas (desktop,phone,live,edge); with no name, everything except perf runs (about 25 minutes).
 // Headless Chrome needs the command sandbox off. The game rules themselves are tested in sim.test.mjs, without a browser.
 import { spawn } from 'node:child_process';
@@ -472,7 +473,7 @@ async function missions() {
   await ev('try{ localStorage.removeItem("strait-shadow"); }catch(e){} 1'); await open('?test=1&seed=7&unlock=1'); await ev(HELPERS);
   // the title lists the missions; the first one is chosen for a new player
   const list = await ev('Array.from(document.querySelectorAll("#mpick button")).map(b=>b.textContent+(b.getAttribute("aria-pressed")==="true"?" (chosen)":""))');
-  note(list.length === 6 && /Shakedown.*\(chosen\)/.test(list[0]) && /Through the Gate/.test(list[1]) && /First Blood/.test(list[2]) && /Hunted/.test(list[3]) && /Strait Shadow/.test(list[4]) && /Silent Hunt/.test(list[5]), 'the title lists six missions and starts a new player on Shakedown', list);
+  note(list.length === 7 && /Shakedown.*\(chosen\)/.test(list[0]) && /Through the Gate/.test(list[1]) && /First Blood/.test(list[2]) && /Hunted/.test(list[3]) && /Strait Shadow/.test(list[4]) && /Silent Hunt/.test(list[5]) && /Convoy/.test(list[6]), 'the title lists seven missions and starts a new player on Shakedown', list);
   await ev('document.querySelector("#mpick button[data-m=gate]").click(); 1');
   note(await ev('__G.game.mission==="gate"&&__G.sim.state.mission==="gate"&&/exit zone/i.test(document.getElementById("m-brief").textContent)&&JSON.parse(localStorage.getItem("strait-shadow")).mission==="gate"'), 'choosing a mission shows its brief and is remembered', await ev('document.getElementById("m-brief").textContent'));
   await shot('50-title-mission-chosen-1280');
@@ -693,6 +694,12 @@ async function perf() {
     console.log('     ' + name + ' the MRCV and its drones close up, game running: ' + JSON.stringify(cv) + ' ' + JSON.stringify(cvN) + ' ' + cvMs + ' ms a frame (bare) ' + JSON.stringify(await ev('__G.drawn')));
     note(cv.fps >= 30 && cvN.mrcv === 1 && cvN.drones === 5 && cvN.near >= 1 && !cvN.over && cvMs < 16, name + ': the MRCV in full detail with its five drones in the picture (' + cvN.near + ' of them in full detail, the rest as distant models) draws at 30 frames a second or better, and a bare frame takes under 16 ms', { cv, cvN, cvMs });
     await ev('__G.eyeSet(0); 1');
+    // the Convoy (the plan, PR 3): the whole convoy, the MRCV with its drones and the frigate in view, the Archer's torpedoes and a friendly search under way, the game running
+    await ev('__G.start(7,"convoy"); (function(){ const G=__G, st=G.sim.state, p=st.player, m=st.ships.find(s=>s.kind==="merchant"&&s.convoy); st.friend.threatened=true; p.x=m.x+200; p.z=m.z+500; p.depth=9; G.input.depthCmd=9; G.input.throttle=0; G.stepFrames(3); G.eyeSet(2,m.id); G.eye.az=1.0; G.eye.el=0.2; G.eye.r=600; })(); 1');
+    const cvy = await fpsLive(5), cvyN = await ev('({ships:__G.lod.length,convoy:__G.lod.filter(q=>/merchant|mrcv|frigate/.test(q.kind)).length,detailed:__G.lod.filter(q=>q.detail).length,drones:__G.drones.length,over:__G.sim.state.over})');
+    console.log('     ' + name + ' the Convoy, game running: ' + JSON.stringify(cvy) + ' ' + JSON.stringify(cvyN) + ' ' + JSON.stringify(await ev('__G.drawn')));
+    note(cvy.fps >= 30 && cvyN.convoy >= 4 && !cvyN.over, name + ': the Convoy with its ships and drones on screen, game running, draws at 30 frames a second or better', cvy);
+    await ev('__G.eyeSet(0); 1');
   }
   // the phone tabletop: the plot drawn every frame with the small 3D window on, at one and at two device pixels per CSS pixel (the game never draws finer than two)
   for (const [w, h, dsf] of [[844, 390, 1], [932, 430, 1], [844, 390, 2], [932, 430, 2]]) {
@@ -872,7 +879,7 @@ async function stagec() {
   await open('?test=1&seed=7'); await ev(HELPERS);
   // --- mission list and stars: every mission is open from the start ---
   let list = await ev('Array.from(document.querySelectorAll("#mpick button")).map(b=>b.textContent+(b.disabled?" [off]":"")+(b.getAttribute("aria-pressed")==="true"?" (chosen)":""))');
-  note(list.length === 6 && /Shakedown.*\(chosen\)/.test(list[0]) && list.every(t => /☆☆☆/.test(t) && !/off|locked/i.test(t)), 'a new player sees six missions, all open from the start, with no stars yet', list);
+  note(list.length === 7 && /Shakedown.*\(chosen\)/.test(list[0]) && list.every(t => /☆☆☆/.test(t) && !/off|locked/i.test(t)), 'a new player sees seven missions, all open from the start, with no stars yet', list);
   note(await ev('!document.getElementById("b-patrol").disabled&&/Free Patrol/.test(document.getElementById("b-patrol").textContent)&&/^Stars: /.test(document.getElementById("m-goals").textContent)'), 'Free Patrol has its own button, open from the start, and the brief lists what earns the stars', await ev('document.getElementById("m-goals").textContent'));
   const au0 = await ev('__G.audio');
   note(au0.made === false && au0.unlocked === false && au0.pref === true, 'no sound object exists before the first tap or key press', au0);
@@ -1319,7 +1326,7 @@ async function stagef() {
   const roll = async (n, per) => { for (let i = 0; i < n; i++) { await ev('__G.stepFrames(' + (per || 12) + ')'); await frames(1); } };
   const life = id => ev('__h.life(' + id + ')');
   const missionList = () => ev('Array.from(document.querySelectorAll("#mpick button")).map(b=>({t:b.textContent,off:b.disabled||b.getAttribute("aria-disabled")==="true",cls:b.className}))');
-  const open6 = l => l.length === 6 && l.every(b => !b.off && !/lock/i.test(b.t + ' ' + b.cls));
+  const open6 = l => l.length === 7 && l.every(b => !b.off && !/lock/i.test(b.t + ' ' + b.cls));
   let v;
   await size(1280, 800, false);
   await open('?test=1&seed=7'); await ev('try{ localStorage.removeItem("strait-shadow"); }catch(e){} 1');
@@ -1331,7 +1338,7 @@ async function stagef() {
   // --- every mission is open from the start: nothing saved, and no unlock in the address ---
   const list = await missionList(), words = await ev('document.getElementById("title").innerText');
   note(open6(list) && list.every(b => /☆☆☆/.test(b.t)) && !/\b(un)?lock/i.test(words) && await ev('!document.getElementById("b-patrol").disabled&&!/unlock/.test(location.search)'),
-    'with nothing won and no unlock in the address, all six missions and Free Patrol are open, and nothing on the title says locked', list.map(b => b.t));
+    'with nothing won and no unlock in the address, all seven missions and Free Patrol are open, and nothing on the title says locked', list.map(b => b.t));
   note(open6(listU) && JSON.stringify(listU) === JSON.stringify(list), 'the old ?unlock=1 address still works and shows the same list', listU.map(b => b.t));
   // the last mission can be chosen and started straight away
   await ev('document.querySelectorAll("#mpick button")[4].click(); 1'); await frames(3);
@@ -1343,7 +1350,7 @@ async function stagef() {
 
   // --- sea life is in every mission ---
   v = await ev(`__G.allMissions.map(m=>{ __G.start(7,m); const b=__G.sim.state.bios, n=k=>b.filter(q=>q.kind===k).length; return {m:m,whale:n('whale'),dolphin:n('dolphin'),fish:n('fish'),n:b.length}; })`);
-  note(v.length === 7 && v.every(q => q.m === 'patrol' ? q.n >= 2 : q.whale >= 1 && q.dolphin >= 1 && q.fish >= 1), 'every mission has sea life: whales, dolphins and fish in each named mission, at least two pods in Free Patrol', v.map(q => q.m + ' ' + q.whale + '/' + q.dolphin + '/' + q.fish).join(', '));
+  note(v.length === 8 && v.every(q => q.m === 'patrol' ? q.n >= 2 : q.whale >= 1 && q.dolphin >= 1 && q.fish >= 1), 'every mission has sea life: whales, dolphins and fish in each named mission, at least two pods in Free Patrol', v.map(q => q.m + ' ' + q.whale + '/' + q.dolphin + '/' + q.fish).join(', '));
 
   // --- a pod of dolphins is a sonar contact like any other: Unknown first, then Biologic ---
   await ev('__G.start(11,"shakedown"); 1');
@@ -2507,13 +2514,74 @@ async function stagel() {
   }
 }
 
+// PR 3, the Convoy (the plan), at 1280x800 and then on the phone at 390x844: the title, the opening line, the convoy drawn with models of its own, the friendly
+// picture on the plot in the soft blue, a friend contact in that colour, and Help
+async function stagem2() {
+  for (const [w, h, phone, tag] of [[1280, 800, false, '1280'], [390, 844, true, '390']]) {
+    await size(w, h, phone); await open('?test=1&seed=7' + (phone ? '&table=1' : '')); await ev(HELPERS);
+    const list = await ev('Array.from(document.querySelectorAll("#mpick button")).map(b=>b.textContent)');
+    note(list.length === 7 && /Convoy/.test(list[6]), tag + ': the title lists the Convoy after Silent Hunt', list);
+    await ev('__G.start(7,"convoy"); __G.stepFrames(3); 1'); await frames(3);
+    const open1 = await ev('({mission:__G.sim.state.mission,said:__G.said.slice(-3),limit:__G.sim.state.timeLimit})');
+    note(open1.mission === 'convoy' && open1.said.some(m => /convoy/i.test(m)), tag + ': the Convoy starts and the opening line speaks of the convoy', open1);
+    await shot('m01-convoy-opening-' + tag);
+    // the convoy from outside: five merchants, the frigate and the MRCV, each with its own model (never the frigate's in their place)
+    const mid = await ev('(function(){ const st=__G.sim.state, m=st.ships.find(s=>s.kind==="merchant"&&s.convoy); const p=st.player; p.x=m.x+300; p.z=m.z+300; __G.stepFrames(3); __G.eyeSet(2,m.id); __G.eye.az=1.0; __G.eye.el=0.2; __G.eye.r=700; __G.stepFrames(2); return m.id; })()');
+    await frames(8); await sleep(300);
+    const far = await ev('({lod:__G.lod.filter(q=>!q.sub).map(q=>({kind:q.kind,detail:q.detail})),kinds:__G.sim.state.ships.filter(s=>s.convoy).map(s=>s.kind).sort().join()})');
+    const kinds = {}; for (const q of far.lod) kinds[q.kind] = (kinds[q.kind] || 0) + 1;
+    note(far.kinds === 'frigate,merchant,merchant,merchant,merchant,merchant,mrcv' && (kinds.merchant || 0) >= 5 && kinds.mrcv === 1 && (kinds.frigate || 0) >= 1, tag + ': the convoy is drawn with models of its own (the render list, by the model each ship got: ' + JSON.stringify(kinds) + '; five merchants, one MRCV, a frigate)', far);
+    await shot('m02-convoy-from-outside-' + tag);
+    await ev('__G.eyeSet(0); 1');
+    // the friendly picture: a soft blue circle on the plot, and a friend contact in the contact list in the same colour
+    await ev('(function(){ const G=__G, st=G.sim.state, p=st.player; st.friend.pics.push({base:2,level:2,x:p.x+400,z:p.z+300,err:600,age:0,fixAge:99,cues:0}); G.setMap(true); G.stepFrames(3); })(); 1'); await frames(6);
+    const blue = await ev('(function(){ let best=0; for(const c of document.querySelectorAll("canvas")){ const r=c.getBoundingClientRect(); if(r.width<50||r.height<50||c.width>3000) continue; let d; try{ d=c.getContext("2d").getImageData(0,0,c.width,c.height).data; }catch(e){ continue; } let n=0; for(let i=0;i<d.length;i+=4){ const r0=d[i],g0=d[i+1],b0=d[i+2]; if(b0>110&&b0>r0+45&&b0>g0+12&&d[i+3]>0) n++; } best=Math.max(best,n); } return best; })()');
+    await shot('m03-friendly-picture-on-the-plot-' + tag);
+    note(blue > 100, tag + ': the friendly picture is drawn on the plot in the soft blue (' + blue + ' blue pixels)', { blue });
+    await ev('__G.setMap(false); 1');
+    // a classified convoy ship is a friend contact: its tag says friendly, and the plot colour is the friendly blue
+    const fr = await ev('(function(){ const G=__G, st=G.sim.state, p=st.player, m=st.ships.find(s=>s.kind==="merchant"&&s.convoy); p.x=m.x; p.z=m.z+900; p.speed=0; m.ident=1; for(let i=0;i<30*20;i++) G.stepFrames(1); const c=st.contacts.find(q=>q.friend); G.game.sel=c?c.id:0; G.stepFrames(2); return {n:st.contacts.filter(q=>q.friend).length,cls:c&&c.cls,said:G.said.filter(q=>/friendly|convoy/i.test(q)).slice(-2)}; })()'); await frames(4);
+    note(fr.n > 0 && !!fr.cls, tag + ': a classified convoy ship is a friend contact (' + fr.n + ' contacts, class ' + fr.cls + ')', fr);
+    const row = await ev('(function(){ const e=document.getElementById("' + (phone ? 'tb-con' : 'sg-cls') + '")' + (phone ? '.firstElementChild' : '') + '; return {text:e.textContent,cls:e.className}; })()');
+    note(/Merchant · friendly/.test(row.text) && (phone || /friend/.test(row.cls)) && !/neutral/.test(row.text + row.cls), tag + ': the selected convoy ship reads "friendly" in the contact panel, not neutral', row);
+    await shot('m04-friend-contact-' + tag);
+    // a periscope fix keeps its range and the friend mark stays off every hostile: First Blood's frigate is not friendly, a convoy ship is, and neither reads 0 m
+    const scopeLine = async (mission, kind) => { const o = await ev('(function(){ const G=__G; G.start(7,"' + mission + '"); const st=G.sim.state, p=st.player, s=st.ships.find(q=>q.kind==="' + kind + '"&&(' + (mission === 'convoy') + '?q.convoy:true)); for(const q of st.ships) if(q.kind==="submarine"){ q.x=40000; q.z=40000; q.wp=[{x:40000,z:40000}]; }'
+        + ' G.input.depthCmd=9; G.input.throttle=0; G.input.mast=true; let k=null; for(let i=0;i<30*60&&!k;i++){ p.x=s.x+700; p.z=s.z; p.depth=9; p.speed=0; p.h=Math.atan2(-(s.z-p.z),s.x-p.x); G.stepFrames(1); k=st.tracks.find(q=>q.id===s.id&&q.mark&&q.fr>0); }'
+        + ' G.setScope(true); for(let i=0;i<60;i++){ p.x=s.x+700; p.z=s.z; p.depth=9; p.speed=0; G.stepFrames(1); } return {fr:k&&Math.round(k.fr),friend:k&&k.friend,scope:G.game.scope,mastT:+p.mastT.toFixed(1)}; })()'); await frames(5); o.line = await ev('document.getElementById("s-tgt").textContent'); return o; };
+    // the words drawn on the plot are read off the canvas as they are drawn
+    const plotText = async nm => { await ev('(function(){ window.__txt=[]; const f=CanvasRenderingContext2D.prototype.fillText; if(!f.__rec){ const g=function(t){ window.__txt.push(String(t)); return f.apply(this,arguments); }; g.__rec=1; CanvasRenderingContext2D.prototype.fillText=g; } __G.setScope(false); __G.setMap(true); })(); 1'); await frames(6); const t = await ev('window.__txt.slice()'); await shot(nm); await ev('__G.setMap(false); 1'); return t; };
+    const fbL = await scopeLine('firstblood', 'frigate'); await shot('m05-first-blood-frigate-in-the-periscope-' + tag); fbL.plot = (await plotText('m05b-first-blood-plot-' + tag)).filter(t => /rigate|riendly/.test(t));
+    const cvL = await scopeLine('convoy', 'merchant'); await shot('m06-convoy-merchant-in-the-periscope-' + tag); cvL.plot = (await plotText('m06b-convoy-plot-' + tag)).filter(t => /erchant|riendly/.test(t));
+    note(fbL.scope && fbL.fr > 0 && !fbL.friend && /^Frigate · range [1-9]\d+ m$/.test(fbL.line) && !/friend/i.test(fbL.line) && fbL.plot.some(t => /^Frigate/.test(t)) && !fbL.plot.some(t => /friendly/.test(t)), tag + ': in First Blood a frigate fixed through the periscope is not friendly, in the periscope line or on the plot, and shows its range', fbL);
+    note(cvL.scope && cvL.fr > 0 && cvL.friend === 1 && /^Merchant \(friendly\) · range [1-9]\d+ m$/.test(cvL.line) && cvL.plot.some(t => /^Merchant \(friendly\)/.test(t)), tag + ': in the Convoy a merchant seen through the periscope reads friendly with its range (not 0 m, not neutral), also on the plot', cvL);
+    // hold fire covers a friend: the classified escort frigate as the target or ahead on the bearing, and a convoy merchant, are friendly and never neutral; the first Fire press only warns
+    const hold = await ev('(function(){ const G=__G; G.start(7,"convoy"); const st=G.sim.state, p=st.player, f=st.ships.find(s=>s.kind==="frigate"&&s.convoy), m=st.ships.find(s=>s.kind==="merchant"&&s.convoy), o={};'
+      + ' for(const q of st.ships) if(q.kind==="submarine"){ q.x=40000; q.z=40000; q.wp=[{x:40000,z:40000}]; }'
+      + ' G.input.depthCmd=9; G.setMast(true); const cls=s=>{ s.ident=1; for(let i=0;i<30*90;i++){ p.x=s.x-546; p.z=s.z+434; p.depth=9; p.speed=0; p.h=Math.atan2(-(s.z-p.z),s.x-p.x); G.game.sel=s.id; G.stepFrames(1); if(st.tracks.find(q=>q.id===s.id&&q.friend)&&G.sim.plan(s.id,0,1,0).aimed) return true; } return false; };'
+      + ' o.fOk=cls(f); p.h=Math.atan2(-(f.z-p.z),f.x-p.x); G.game.sel=f.id; G.stepFrames(2); o.target=G.fireWarn(); G.game.sel=0; G.stepFrames(1); o.ahead=G.fireWarn(); G.act("fire"); G.stepFrames(3); o.fired1=st.stats.fired; o.alert=document.getElementById("alert").textContent;'
+      + ' o.mOk=cls(m); p.h=Math.atan2(-(m.z-p.z),m.x-p.x); G.game.sel=m.id; G.stepFrames(2); o.merchant=G.fireWarn(); return o; })()');
+    await shot('m07-hold-fire-on-a-friend-' + tag);
+    note(hold.fOk && hold.mOk && /^Hold fire: the target is a friendly frigate\. Press Fire again to shoot anyway\.$/.test(hold.target) && /^Hold fire: the frigate ahead is friendly\. Press Fire again to shoot anyway\.$/.test(hold.ahead) && hold.fired1 === 0 && /frigate ahead is friendly/.test(hold.alert) && /friendly merchant ship/.test(hold.merchant) && !/neutral/.test(hold.merchant), tag + ': Fire on a classified friend warns first (target, ahead, merchant; nothing fired by the first press)', hold);
+    // the friend's weapons stay quiet: no alarm, no hostile wording and no drop in time compression when the escort fires on the Archer
+    const injected = evs => ev('(function(){ const G=__G, st=G.sim.state, SIM=StraitSim; G.said.length=0; G.game.warp=4; let thr=0; for(const e of ' + evs + '){ if(SIM.isThreat(e,st)) thr++; G.sim.events.push(e); } G.stepFrames(1); const o={thr:thr,said:G.said.slice(),warp:G.game.warp}; G.game.warp=1; return o; })()');
+    const quiet = await injected('[{type:"shipFire",fr:1,x:0,z:0,ship:1,id:1},{type:"drop",fr:1,x:0,z:0,id:1},{type:"splash",fr:1,x:0,z:0,id:1},{type:"buoy",fr:1,known:true,x:0,z:0,id:1},{type:"lostLock",fr:1,id:1,decoy:false},{type:"torpEnd",fr:1,side:2,id:1}]');
+    // the same events without the friend tag must speak and drop time compression, so the check above can fail
+    const loud = await injected('[{type:"shipFire",x:0,z:0,ship:1,id:1},{type:"lostLock",id:1,decoy:false},{type:"torpEnd",side:0,id:1}]');
+    note(quiet.thr === 0 && quiet.said.length === 0 && quiet.warp === 4 && loud.thr === 1 && loud.warp === 1 && loud.said.length >= 2, tag + ': a friend\'s weapons are not announced as hostile and keep time compression; the same events untagged are announced and drop it', { quiet, loud });
+    // Help has the two lines
+    const help = await ev('document.getElementById("help").textContent');
+    note(/The Convoy\./.test(help) && /Identify yourself\./.test(help), tag + ': Help has a line for the Convoy and one for identifying yourself');
+  }
+}
+
 // Stage K, the Duel (the plan, PR 2), at 1280x800 and then on the phone at 390x844
 async function stagek() {
   const key = async (code, k, vk) => { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', code, key: k, windowsVirtualKeyCode: vk }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key: k, windowsVirtualKeyCode: vk }); await ev('__G.stepFrames(3); 1'); await frames(3); };
   for (const [w, h, phone, tag] of [[1280, 800, false, '1280'], [390, 844, true, '390']]) {
     await size(w, h, phone); await open('?test=1&seed=7' + (phone ? '&table=1' : '')); await ev(HELPERS);
     const list = await ev('Array.from(document.querySelectorAll("#mpick button")).map(b=>b.textContent)');
-    note(list.length === 6 && /Silent Hunt/.test(list[5]), tag + ': the title lists Silent Hunt after Strait Shadow', list);
+    note(list.length === 7 && /Silent Hunt/.test(list[5]) && /Convoy/.test(list[6]), tag + ': the title lists Silent Hunt after Strait Shadow, and the Convoy after it', list);
     // the hunt is hidden: the Archer hears the boat lying stopped 1.8 km off, closes and fires; the screen says nothing of it until the boat can hear the torpedo
     await ev('__G.start(21,"duel"); (function(){ const st=__G.sim.state, p=st.player, a=st.ships.find(s=>s.kind==="submarine"); a.x=p.x+1800; a.z=p.z; a.depth=a.wantD=9; a.mode="listen"; a.modeT=30; __G.input.throttle=0; __G.input.depthCmd=30; })(); 1');
     const hid = await ev('(function(){ const G=__G, st=G.sim.state, p=st.player, a=st.ships.find(s=>s.kind==="submarine"); let early=[], n0=G.said.length, fired=-1;'
@@ -2595,6 +2663,7 @@ try {
   else if (want('stagegphone')) { await size(390, 844, true); await open('?test=1&seed=7&table=0'); await ev(HELPERS); await stagegPhone(); }
   if (want('stagek')) await stagek();
   if (want('stagel')) await stagel();
+  if (want('stagem2')) await stagem2();
   if (want('edge')) await edge();
 } catch (e) { failed++; console.log('FAIL script stopped: ' + (e && e.stack || e)); }
 const errs = c.errors.filter(e => !/favicon|GPU stall due to ReadPixels|willReadFrequently/.test(e));
