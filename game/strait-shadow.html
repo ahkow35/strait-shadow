@@ -1261,12 +1261,12 @@ const MISSIONS={
     }},
   convoy:{name:'Convoy',combat:true,timeLimit:2000,life:['whale','dolphin','fish','fish'],reach:5000,timeout:'Mission failed: the convoy did not clear the area in time.',
     objective:'Keep the convoy safe: put the Archer-class submarine hunting it out of action, or see the convoy through.',
-    brief:'Five merchant ships cross the area in two columns at 12 knots, with a frigate and its helicopter on one flank and a combat vessel with its drones on the other; the map shows the route they will take. They are on your side. An Archer-class submarine is waiting somewhere ahead of them to sink one. Find it and put it out of action, or at least keep the convoy clear of it. The escorts do not search until the convoy is in danger, and then they may take you for the Archer: a blue circle on the map is where they think a submarine is. Hold the periscope up near an escort and they will know you. A torpedo into the convoy loses the mission.',
+    brief:'Five merchant ships cross the area in two columns at 12 knots, with a frigate and its helicopter on one flank (the intelligence report says which) and a combat vessel with its drones on the other; the map shows the route they will take. They are on your side. An Archer-class submarine is waiting somewhere ahead of them to sink one. Find it and put it out of action, or at least keep the convoy clear of it. The escorts do not search until the convoy is in danger, and then they may take you for the Archer: a blue circle on the map is where they think a submarine is. Hold the periscope up near an escort and they will know you. A torpedo into the convoy loses the mission.',
     stars(st,win){ return [[win,'Convoy through, no ship sunk'],[win&&unhurt(st),'No damage'],[win&&st.ships.every(s=>!s.convoy||s.hp>=s.max),'No convoy ship damaged']]; },
     setup(G){
       const st=G.st, rr=G.rr, C=V.convoy, A=V.archer, dir=rr(0,1)<0.5?1:-1, z0=rr(-3000,-2500), x0=-dir*C.len/2, xe=dir*C.len/2, h=dir>0?0:PI, fl=rr(0,1)<0.5?1:-1;
       G.friend(); st.timeLimit=C.len/C.speed+C.extra;
-      st.marks.push({kind:'route',x:x0,z:z0,r:0,label:'Planned route',done:false,x2:xe,z2:z0});
+      const rt={kind:'route',x:x0,z:z0,r:0,label:'Planned route',done:false,x2:xe,z2:z0}; st.marks.push(rt);
       const lead={x:x0,z:z0,h:h}, goal=z=>[{x:xe+dir*3000,z:z}];
       let first=null;
       for(const e of [{ahead:400,side:-350},{ahead:-200,side:-350},{ahead:-800,side:-350},{ahead:100,side:350},{ahead:-500,side:350}]){
@@ -1277,11 +1277,13 @@ const MISSIONS={
       const mr=G.addShip({kind:'mrcv',convoy:true,x:mq.x,z:mq.z,h:h,wp:goal(mq.z)}); mr.speed=C.speed; G.addDrones(mr);
       const fe={ship:first.id,ahead:-100,side:350-fl*1000,stay:true}, f=G.addShip({convoy:true,x:fq.x,z:fq.z,h:h,escort:fe});
       G.addHelo(f,false);
+      // the escort commander shares the formation: the intelligence report at the start names the frigate's flank (esc: -1 north, that is -z, or 1 south)
+      rt.esc=f.z<z0?-1:1;
       // the Archer lies ahead of the convoy, off the escorts' flank (clear of their sonar and the drones' line) and within reach of the nearer column, and creeps about there
       const aq=station(lead,{ahead:rr(7000,8000),side:-fl*rr(1700,1900)}), wp=[];
       for(let i=0;i<3;i++) wp.push({x:aq.x+rr(-500,500),z:aq.z+rr(-300,300)});
       const a=G.addShip({kind:'submarine',x:aq.x,z:aq.z,h:brg(aq.x,aq.z,wp[0].x,wp[0].z),target:true,depth:Math.max(25,st.layer-rr(15,25)),wp:wp});
-      a.tpic={base:0,level:0,x:0,z:0,err:0,age:0,fixAge:0,cues:0};      a.torps=C.torps;      // an ambush with eight torpedoes, not four
+      a.tpic={base:0,level:0,x:0,z:0,err:0,age:0,fixAge:0,cues:0};      a.torps=C.torps;      // an ambush with six torpedoes (V.convoy.torps), not the duel's four
       for(let i=0;i<4;i++) st.bed.shoals.push({x:(i%2?1:-1)*rr(1300,2900),z:rr(-2300,-300),r:rr(180,320),h:rr(60,110)});
     },
     // a merchant on a lane well to the other side of the player from the route
@@ -6271,6 +6273,7 @@ function hud(dt){
   setText(layerEl,'Layer at '+Math.round(st.layer)+' m: you are '+(p.below?'below it':'above it')+(p.mask>=0.3?' · over a shrimp bed':''));
   { const m=navMark(), a=[];
     if(m) a.push(m.label+' '+brgText(m.x,m.z)+', '+far(Math.hypot(m.x-p.x,m.z-p.z)));
+    if(st.mission==='convoy') a.push('intel: frigate on the '+flankOf(st)+' flank');
     if(st.mission==='gate') a.push('tracked '+Math.floor(st.stats.trackedT)+' of '+GV.gate.tracked+' s');
     if(st.mission==='strait'&&st.phase===1&&isFinite(st.clearD)) a.push('nearest frigate '+far(st.clearD)+', get '+far(GV.strait.clear)+' clear');
     if(st.coach) a.push('step '+Math.min(st.coach.step+1,st.coach.total)+' of '+st.coach.total);
@@ -6782,8 +6785,10 @@ const COACH={
   shoot:()=>(G.table?'Drag a course onto the target hulk to point the bow at it, then fire: ':'Point the bow at the target hulk and fire: ')+(touchMode()?'press Fire. Hold Wire L or Wire R':'press Space. Hold , or .')+' to steer the torpedo while its wire holds.'
 };
 const OPENING={firstblood:'The frigate is somewhere to the north. Close in quietly and listen.',gate:'The exit zone is to the north, past the line the frigate patrols. Open the map to plan the crossing.',
-  hunted:'They have you. Dive below the layer, turn away and open the range.',convoy:'The convoy is coming along the route marked on the plot. Find the Archer ahead of it.',strait:'The high-value ship is coming down its route. Open the map, then close in below the layer.',patrol:'A frigate is on its way to your position. Listen for it.'};
+  hunted:'They have you. Dive below the layer, turn away and open the range.',strait:'The high-value ship is coming down its route. Open the map, then close in below the layer.',patrol:'A frigate is on its way to your position. Listen for it.'};
 const OPENING_TABLE={gate:'The exit zone is to the north, past the line the frigate patrols. Both are marked on the plot.',strait:'The high-value ship is coming down the route marked on the plot. Close in below the layer.'};   // on the tabletop the map is already open
+// the Convoy's intelligence report: the flank of the route the escort frigate holds
+const flankOf=st=>{ const m=st.marks.find(k=>k.kind==='route'); return m&&m.esc<0?'north':'south'; };
 const shipName=kind=>kind==='hulk'?'hulk':kind==='mrcv'?'Victory-class combat vessel':kind==='cargo'?'high-value ship':kind==='merchant'?'merchant ship':kind==='fishing'?'fishing boat':kind==='submarine'?'submarine':'frigate';
 // a ship as the captain knows it: by its class once sonar or the periscope has classified it, otherwise only as a ship
 function knownShip(id,neutral){ const c=G.st.contacts.find(q=>q.id===id), k=trackOf(id), cls=(c&&c.cls)||(k&&k.cls), fr=(c&&c.fr)||(k&&k.fr); return cls&&cls!=='bio'?(fr?'a friendly ':NEUTRAL[cls]?'a neutral ':'the ')+shipName(cls):'a ship you have not identified'; }
@@ -6989,7 +6994,8 @@ function start(seed,mission){
   G.started=true; if(isMission(mission)) setMission(mission);
   newGame(seed||freshSeed()); G.running=true; setPaused(false); cam.az=0.38; cam.el=0.2; cam.elGoal=null;
   $('title').hidden=true; $('result').hidden=true; $('help').hidden=true; hudEl.hidden=false; retable();
-  const st=G.st; if(st.coach) say(COACH[st.coach.key](),1,12); else say((G.table&&OPENING_TABLE[st.mission])||OPENING[st.mission]||'',0,7);
+  const st=G.st; if(st.coach) say(COACH[st.coach.key](),1,12); else if(st.mission==='convoy') say('Intelligence report: the convoy\'s frigate holds its '+flankOf(st)+' flank, the combat vessel the other. The convoy is coming along the route marked on the plot. Find the Archer ahead of it.',0,12);
+  else say((G.table&&OPENING_TABLE[st.mission])||OPENING[st.mission]||'',0,7);
 }
 function setPaused(on){ G.paused=!!on; $('pause').hidden=!G.paused; if(!on) G.helpPause=false; }
 function quit(){ G.running=false; G.paused=false; $('pause').hidden=true; $('result').hidden=true; hudEl.hidden=true; $('title').hidden=false; newGame(G.seed); refreshTitle(); }

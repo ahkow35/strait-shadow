@@ -368,14 +368,14 @@ function stalker() {
   };
 }
 // The Convoy. The hunter is the stalker, sent first at full speed to the place on the convoy's route about 7.9 km ahead of where the convoy starts, on the side of the route the escort
-// frigate is on (the test reads that from the world: a person sees which side the escorts sail), and left to listen there; once it hears a submarine it is the stalker again.
+// frigate is on (the opening intelligence report names that side: esc), and left to listen there; once it hears a submarine it is the stalker again.
 function convoyHunter() {
   return seed => {
     const inner = stalker()(seed);
     return st => {
       const inp = inner(st), mk = mark(st, 'route'), p = st.player;
       if (!pickSub(st) && !strongest(st, 'torp') && mk) {
-        const fg = st.ships.find(q => q.kind === 'frigate' && q.convoy), side = fg ? Math.sign(fg.z - mk.z) : 0, dir = mk.x2 > mk.x ? 1 : -1, wx = mk.x + dir * 7900, wz = mk.z + side * 1800, d = Math.hypot(wx - p.x, wz - p.z);
+        const side = mk.esc, dir = mk.x2 > mk.x ? 1 : -1, wx = mk.x + dir * 7900, wz = mk.z + side * 1800, d = Math.hypot(wx - p.x, wz - p.z);
         if (d > 700) { steer(inp, p, bearing(p.x, p.z, wx, wz)); if (d > 2200) { inp.throttle = 4; inp.silent = false; } } else inp.rudder = Math.floor(st.t / 60) % 2 ? 0.4 : -0.4;
       }
       return inp;
