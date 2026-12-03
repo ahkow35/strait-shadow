@@ -4770,17 +4770,20 @@ function sideTexture(kind,M){
 }
 /* ---------- the MRCV and its drones ---------- */
 // The MRCV: a 150 m combat vessel. From the bow: a long raked stem and a hard knuckle with the sides leaning in above it, a gun in a faceted housing, a walled deck of launcher hatches,
-// a faceted bridge with the tall four-faced mast and its flat radar panels straight behind it, an open waist for mission modules, an after block with a boat bay in each side and two
-// exhaust towers, the hangar, the flight deck, and under it a stern well with a ramp for boats. The gun, the hatches and the small remote gun mounts are there for the look only:
-// nothing fires, and it has no torpedo tube. Stations are in the frigate's form: [x, deck y, deck half-width, knuckle y, knuckle half-width, bilge y, bilge half-width, keel y].
-// The deck is kept low aft (the sim keeps a low helicopter out of the box in V.tops.mrcv, and everything outside it stands under rotor height).
-const MRCV_ST=[[-75,5.9,9.4,3.0,9.9,-0.3,8.6,-1.0],[-62,5.9,9.7,3.0,10.3,-3.0,8.4,-5.0],[-35,6.0,9.8,3.0,10.4,-3.8,8.6,-6.0],[0,6.1,9.8,3.0,10.4,-3.9,8.8,-6.4],[24,6.3,9.75,3.1,10.2,-3.6,7.8,-6.2],
-  [36,6.5,9.6,3.2,9.4,-3.2,6.4,-5.9],[47,6.9,7.9,3.4,7.0,-2.4,4.2,-5.2],[58,7.5,5.4,3.9,3.9,-1.2,1.7,-3.2],[67,8.0,2.9,4.8,1.4,1.6,0.4,0.2],[72,8.4,1.2,6.4,0.4,5.4,0.15,4.4],[74.5,8.6,0.15,8.0,0.06,7.7,0.04,7.3]];
-// the blocks of the superstructure, shared by the near and the distant model. The big ones stand on the deck edge and carry the lean of the sides on up.
+// a faceted bridge with the tall four-faced mast and its flat radar panels straight behind it, a waist for mission modules walled in to most of the height of the blocks, an after block
+// with a boat bay in each side and two exhaust towers, the hangar, the flight deck, and under it a stern well with a ramp for boats. The gun, the hatches and the small remote gun
+// mounts are there for the look only: nothing fires, and it has no torpedo tube.
+// Stations are in the frigate's form: [x, deck y, deck half-width, knuckle y, knuckle half-width, bilge y, bilge half-width, keel y].
+// The deck is kept low aft (the sim keeps a low helicopter out of the box in V.tops.mrcv, and everything outside it stands under rotor height). From the waist to the bow the side stands
+// a deck higher: the step is inside the forward end of the after block, and the pair of stations on each side of it keeps the curve flat up to it.
+const MRCV_ST=[[-75,5.9,9.4,3.0,9.9,-0.3,8.6,-1.0],[-62,5.9,9.7,3.0,10.3,-3.0,8.4,-5.0],[-35,6.0,9.8,3.0,10.4,-3.8,8.6,-6.0],[-11.45,6.05,9.8,3.0,10.4,-3.87,8.73,-6.27],[-11.4,6.05,9.8,3.0,10.4,-3.87,8.73,-6.27],
+  [-11,9.4,9.15,3.0,10.4,-3.87,8.74,-6.27],[-10.95,9.4,9.15,3.0,10.4,-3.87,8.74,-6.27],[0,9.4,9.1,3.0,10.4,-3.9,8.8,-6.4],[24,9.4,9.0,3.1,10.2,-3.6,7.8,-6.2],
+  [36,9.3,9.0,3.3,9.4,-3.2,6.4,-5.9],[47,9.1,7.8,3.8,7.0,-2.4,4.2,-5.2],[58,8.9,5.3,4.6,3.9,-1.2,1.7,-3.2],[67,8.8,2.9,5.6,1.4,1.6,0.4,0.2],[72,8.8,1.2,6.8,0.4,5.4,0.15,4.4],[74.5,8.8,0.15,8.2,0.06,7.9,0.04,7.5]];
+// the blocks of the superstructure, shared by the near and the distant model. The big ones stand on the deck edge and carry the lean of the sides on up (the forward one from the higher deck).
 const MRCV_LEAN=0.21, mrcvBlk=(x0,x1,hb,x0t,x1t,y0,y1,cf,ca)=>blk(x0,x1,hb,x0t,x1t,hb-MRCV_LEAN*(y1-y0),y0,y1,cf,ca);
 const MRCV_B={AFT:mrcvBlk(-40,-10,9.75,-38.6,-13,6,17.6),T1:blk(-34,-26.5,3.4,-33.2,-27.8,2.4,17.6,24.2),T2:blk(-21,-13,3.4,-20.2,-15,2.4,17.6,23.8),MID:blk(-26.5,-21,4.4,-26.5,-21,3.9,17.6,20.2),
-  FWD:mrcvBlk(10,41,9.55,12,33.5,6,16.2,4.5),M1:blk(13.5,26.5,5.2,15.3,24.7,3.9,16.2,23.5),M2:blk(15.8,24.2,3.5,18,22,1.6,23.5,33.2),
-  LCH:blk(40.5,50.5,6.6,40.5,50.2,6.3,6.4,7.6,2.4),PED:blk(51.8,57.4,2.3,52,57.2,2.2,7,7.9,1,1),GUN:blk(52.3,57,1.9,53.2,55.4,1.1,7.9,10.5,1.2,0.5)};
+  FWD:mrcvBlk(10.63,38.65,8.88,12,33.5,9.2,16.2,4.18),M1:blk(13.5,26.5,5.2,15.3,24.7,3.9,16.2,23.5),M2:blk(15.8,24.2,3.5,18,22,1.6,23.5,33.2),
+  LCH:blk(38.3,50.5,6.6,38.3,50.2,6.3,9,10.3,2.4),PED:blk(51.8,57.4,2.3,52,57.2,2.2,8.8,9.7,1,1),GUN:blk(52.3,57,1.9,53.2,55.4,1.1,9.7,12.3,1.2,0.5)};
 const MRCV_COL={G:0x8f9aa0,G2:0x79848b,G3:0xa3adb2,PAN:0x66727a,DECK:0x687379,DK:0x4a5256,D2:0x363d41,RED:0x5a3a36,BOOT:0x1e2225,GLASS:0x1d2830,WH:0xd5dad6,DOME:0xc9d1d4,RAIL:0x8c979d};
 // a hull's cross-section: the frigate's ring through the stations
 const mrcvHalf=q=>{ const yd=q[1], hd=Math.max(q[2],0.05), yk=q[3], hk=Math.max(q[4],0.04), yb=q[5], hb=Math.max(q[6],0.02), pt=y=>{ const t=clamp((yk-y)/Math.max(yk-yb,0.01),0,1); return [lerp(hk,hb,t),lerp(yk,yb,t)]; };
@@ -4791,10 +4794,11 @@ function mrcvPanels(add){
   add(0.22,3.6,3.3,C.x1+0.13,y,0,0,0,ax); add(0.22,3.6,3.3,C.x0-0.13,y,0,0,0,-ax);
   add(3.9,3.6,0.22,cx,y,C.h+0.13,-M.rx,0,0); add(3.9,3.6,0.22,cx,y,-C.h-0.13,M.rx,0,0);
 }
-// one wall of the open waist between the two big blocks: it carries the side on up, and its ends follow the faces of the blocks
-function mrcvWall(sd){
-  const o=y=>{ const A=blkAt(MRCV_B.AFT,y), F=blkAt(MRCV_B.FWD,y); return [[A.x1,sd*A.h],[F.x0,sd*F.h],[F.x0,sd*(F.h-0.4)],[A.x1,sd*(A.h-0.4)]]; };
-  return prism(o(6),o(9.6),6,9.6);
+// one wall of the waist between the two big blocks, its ends following their faces: a high bulwark that carries the side on up, or (inner) the darker screen that stands inside it from
+// the deck to a little above it, so that from abeam the waist shows as a shallow dark slot over a long wall
+function mrcvWall(sd,inner){
+  const a=inner?0.4:0, b=inner?0.75:0.4, y1=inner?13.4:12, o=y=>{ const A=blkAt(MRCV_B.AFT,y), F=blkAt(MRCV_B.FWD,y); return [[A.x1,sd*(A.h-a)],[F.x0,sd*(F.h-a)],[F.x0,sd*(F.h-b)],[A.x1,sd*(A.h-b)]]; };
+  return prism(o(9.3),o(y1),9.3,y1);
 }
 // the boat bay in each side of the after block: where it is along the hull, the height of its top and how deep it goes in
 const MRCV_BAY={x0:-30,x1:-16,top:10.4,deep:3.2};
@@ -4812,9 +4816,9 @@ const MRCV_GEO=(function(){
   [B.AFT,B.T1,B.T2,B.MID,B.FWD,B.M1,B.M2,B.LCH,B.PED,B.GUN].forEach(b=>S5(blkGeo(b,b.y0,b.y1),C.G));
   [B.T1,B.T2].forEach(b=>S5(blkGeo(b,b.y1-1.1,b.y1+0.06,0.12),C.D2));                                                    // the dark tops of the exhaust towers
   [B.AFT,B.FWD,B.LCH].forEach(b=>S5(blkGeo(b,b.y1,b.y1+0.12),C.DK)); S5(blkGeo(B.FWD,13.3,15.1,0.12,26),C.GLASS);          // roofs, and the bridge windows
-  P.push(pc(new T.CylinderGeometry(0.08,1.6,8,4),at(20,37.2,0,0,PI/4,0),C.G)); box(5.4,0.26,0.26,59.2,9.5,0,C.G2);        // the spike of the mast; the gun's barrel
+  P.push(pc(new T.CylinderGeometry(0.08,1.6,8,4),at(20,37.2,0,0,PI/4,0),C.G)); box(5.4,0.26,0.26,59.2,11.3,0,C.G2);       // the spike of the mast; the gun's barrel
   mrcvPanels((w,h,d,x,y,z,rx,ry,rz)=>box(w,h,d,x,y,z,C.PAN,rx,ry,rz));
-  [-1,1].forEach(sd=>{ S5(mrcvWall(sd),C.G); box(0.16,4.6,6.4,-75.06,2.2,sd*4.2,C.D2);                                    // the waist walls; the two openings of the stern well
+  [-1,1].forEach(sd=>{ S5(mrcvWall(sd),C.G); S5(mrcvWall(sd,1),C.D2); box(0.16,4.6,6.4,-75.06,2.2,sd*4.2,C.D2);           // the waist walls; the two openings of the stern well
     box(MRCV_BAY.x1-MRCV_BAY.x0,3.9,0.16,(MRCV_BAY.x0+MRCV_BAY.x1)/2,8.3,sd*(blkAt(B.AFT,8.3).h+0.1),C.D2,-sd*B.AFT.rx,0,0); });   // the boat bays
   return mergeC(P);
 })();
@@ -4865,16 +4869,16 @@ function mrcvDetail(){
     // vents in slats on the block and on the towers, four small square ones near the hangar
     k.louvre(B.AFT,-24,14.6,sd,3,1.6,C.D2,C.G2); k.louvre(B.T1,-30.4,20.8,sd,2.6,1.8,C.D2,C.G2); k.louvre(B.T2,-17.4,20.6,sd,2.6,1.8,C.D2,C.G2); k.louvre(B.FWD,17,12.4,sd,2.6,1.4,C.D2,C.G2);
     for(let i=0;i<4;i++) k.onSide(B.AFT,-36.6+(i&1)*1.3,12.4+(i>>1)*1.3,sd,1,1,C.D2,0.04);
-    // the waist: its wall, and whip aerials at its ends
-    k.add(mrcvWall(sd),C.G); k.bar([-12.4,17.7,sd*6.6],[-12.9,24.6,sd*6.6],0.07,C.G2); k.bar([13,16.3,sd*6.8],[12.5,23,sd*6.8],0.07,C.G2);
+    // the waist: its wall and the dark screen inside it, and whip aerials at its ends
+    k.add(mrcvWall(sd),C.G); k.add(mrcvWall(sd,1),C.D2); k.bar([-12.4,17.7,sd*6.6],[-12.9,24.6,sd*6.6],0.07,C.G2); k.bar([13,16.3,sd*6.8],[12.5,23,sd*6.8],0.07,C.G2);
     mount(13.6,16.3,sd*5.6,-1);
   });
-  // the waist deck between the walls, darker than the rest: three plain containers, a boat on its cradle, and a wide door in the face of each block
-  k.add(slab(-10.2,10.4,-10.2,10.4,6,6.24,9.2,9.2),C.DK);
-  [[4.6,-5.6,0x5d6b62],[4.6,-2.9,0x6c7175],[-3,-5.6,0x4f5d6b]].forEach(q=>{ k.box(6.06,2.6,2.44,q[0],7.54,q[1],q[2]); k.box(0.08,2.3,2.1,q[0]+3.04,7.54,q[1],C.D2); });
-  mrcvBoat(k,-2,6.6,4.6); k.box(0.3,0.36,1.9,-3.6,6.42,4.6,C.G2); k.box(0.3,0.36,1.9,-0.4,6.42,4.6,C.G2);
+  // the waist deck down between the walls, darker than the rest: three plain containers, a boat on its cradle, and a wide door in the face of each block
+  k.add(slab(-10.8,10.7,-10.8,10.7,9.3,9.5,8.4,8.4),C.DK);
+  [[4.6,-5.6,0x5d6b62],[4.6,-2.9,0x6c7175],[-3,-5.6,0x4f5d6b]].forEach(q=>{ k.box(6.06,2.6,2.44,q[0],10.8,q[1],q[2]); k.box(0.08,2.3,2.1,q[0]+3.04,10.8,q[1],C.D2); });
+  mrcvBoat(k,-2,9.86,4.6); k.box(0.3,0.36,1.9,-3.6,9.68,4.6,C.G2); k.box(0.3,0.36,1.9,-0.4,9.68,4.6,C.G2);
   { const a=Math.atan2(B.AFT.x1-B.AFT.x1t,B.AFT.y1-B.AFT.y0), f=Math.atan2(B.FWD.x0t-B.FWD.x0,B.FWD.y1-B.FWD.y0);
-    k.box(0.1,4.2,6,blkAt(B.AFT,8.4).x1+0.05,8.4,0,C.D2,0,0,a); k.box(0.1,3.2,3.4,blkAt(B.FWD,7.9).x0-0.05,7.9,-3,C.D2,0,0,-f); k.box(0.1,2,0.95,blkAt(B.FWD,7.3).x0-0.05,7.3,5,C.D2,0,0,-f); }
+    k.box(0.1,4.2,6,blkAt(B.AFT,11.6).x1+0.05,11.6,0,C.D2,0,0,a); k.box(0.1,3.2,3.4,blkAt(B.FWD,11.1).x0-0.05,11.1,-3,C.D2,0,0,-f); k.box(0.1,2,0.95,blkAt(B.FWD,10.5).x0-0.05,10.5,5,C.D2,0,0,-f); }
   // the bridge: glass round its forward end with bars between the panes, a low house and two domes on the roof, on the house a small radar bar and a sensor on a post, a rail round the
   // roof's forward end
   k.add(blkGeo(B.FWD,13.3,15.1,0.06,26),C.GLASS); k.mull(B.FWD,13.25,15.15,1.3,C.G,26.1);
@@ -4891,9 +4895,9 @@ function mrcvDetail(){
   { const L=B.LCH, o=oct(L.x0t+0.15,L.x1t-0.15,L.ht-0.15,L.cf*L.ht/L.hb,0);
     for(let i=0;i<8;i++){ const a=o[i], b=o[(i+1)%8], n=Math.hypot(b[0]-a[0],b[1]-a[1]); if(n>0.1) k.box(n+0.28,1,0.28,(a[0]+b[0])/2,L.y1+0.5,(a[1]+b[1])/2,C.G,0,-Math.atan2(b[1]-a[1],b[0]-a[0]),0); }
     k.add(blkGeo(L,L.y1,L.y1+0.06,-0.3),C.DK);
-    [[43,1.3,1.5],[47.3,1.05,1.2]].forEach(q=>{ for(let i=0;i<2;i++) for(let j=0;j<4;j++){ const x=q[0]-q[2]/2+i*q[2], z=(j-1.5)*q[2]; k.box(q[1],0.12,q[1],x,L.y1+0.12,z,C.G2); k.box(q[1]*0.4,0.05,q[1]*0.4,x,L.y1+0.2,z,C.G3); k.box(q[1],0.06,0.09,x,L.y1+0.19,z+q[1]*0.45,C.D2); } }); }
+    [[42.2,1.3,1.5],[47,1.05,1.2]].forEach(q=>{ for(let i=0;i<2;i++) for(let j=0;j<4;j++){ const x=q[0]-q[2]/2+i*q[2], z=(j-1.5)*q[2]; k.box(q[1],0.12,q[1],x,L.y1+0.12,z,C.G2); k.box(q[1]*0.4,0.05,q[1]*0.4,x,L.y1+0.2,z,C.G3); k.box(q[1],0.06,0.09,x,L.y1+0.19,z+q[1]*0.45,C.D2); } }); }
   // the gun: its housing on a low base, the barrel and its sleeve (for the look only)
-  k.cyl(0.13,0.13,5.2,59.2,9.5,0,C.G2,0,0,HALF+0.06); k.cyl(0.19,0.19,0.5,61.9,9.66,0,C.D2,0,0,HALF+0.06); k.cyl(0.3,0.36,1.3,56.3,9.33,0,C.G2,0,0,HALF+0.06);
+  k.cyl(0.13,0.13,5.2,59.2,11.3,0,C.G2,0,0,HALF+0.06); k.cyl(0.19,0.19,0.5,61.9,11.46,0,C.D2,0,0,HALF+0.06); k.cyl(0.3,0.36,1.3,56.3,11.13,0,C.G2,0,0,HALF+0.06);
   // the forecastle: a breakwater, capstans and chains, bollards, vents, the anchor pockets, an empty staff at the bow, rails round the deck
   [-1,1].forEach(sd=>{
     const y60=dk(60.5)[1], y65=dk(65)[1];
@@ -4901,11 +4905,11 @@ function mrcvDetail(){
     { const q=dk(63.5); k.box(1.2,1.2,0.5,63.5,q[1]-1.6,sd*(lerp(q[2],q[4],1.6/(q[1]-q[3]))-0.3),C.D2); }
     [46,-52,-68].forEach(x=>{ const q=dk(x); k.bollard(x,x<0?6.02:q[1],sd*(q[2]-0.95),C.G2); });
     k.vent(52,dk(52)[1],sd*4.6,C.G2); k.vent(62.5,dk(62.5)[1],sd*2.3,C.G2);
-    const pts=[]; for(let x=42;x<72.6;x+=3.3) pts.push(edge(x,sd)); pts.push(edge(73.7,sd,0.1)); k.rail(pts,C.RAIL);
+    const pts=[]; for(let x=39.3;x<72.6;x+=3.3) pts.push(edge(x,sd)); pts.push(edge(73.7,sd,0.1)); k.rail(pts,C.RAIL);
   });
   k.box(1.1,0.12,1.1,63,dk(63)[1]+0.06,0,C.G2); k.bar([73.7,dk(73.7)[1],0],[73.7,dk(73.7)[1]+3.2,0],0.07,C.RAIL);
   // a few of the crew, at a few points only
-  figure(cw,-50,6.02,3.4,0xc9a23a,0xe8e6dc); figure(cw,-64,6.02,-4.2,0x2b3a52,0x1f2733); figure(cw,59,dk(59)[1],-1.6,0x2b3a52,0x1f2733); figure(cw,-6,6.24,-1.5,0x2b3a52,0x1f2733); figure(cw,24,16.3,6,0x2b3a52,0xe8e6dc);
+  figure(cw,-50,6.02,3.4,0xc9a23a,0xe8e6dc); figure(cw,-64,6.02,-4.2,0x2b3a52,0x1f2733); figure(cw,59,dk(59)[1],-1.6,0x2b3a52,0x1f2733); figure(cw,-6,9.5,-1.5,0x2b3a52,0x1f2733); figure(cw,24,16.3,6,0x2b3a52,0xe8e6dc);
   return {hi:mergeC(k.P),bars:k.B,crew:mergeC(cw.P)};
 }
 // the 16 m surface drone: a small, uncrewed boat with a low cabin, a sensor mast and a folded antenna. [x, deck y, deck half-width, keel y]
