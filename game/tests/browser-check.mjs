@@ -13,6 +13,7 @@
 //   node game/tests/browser-check.mjs stagei    1280x800, then the phone tabletop: the Solution box and card, held values and Auto, the torpedo settings, Swim-out, Next torpedo, Retarget, Reject and the seeker view (about 3 minutes; it also runs with desktop and with stageh)
 //   node game/tests/browser-check.mjs stagej    1280x800, then the phone tabletop: Y and the Weapon row, the Attack and Tubes rows, a swap and its cancel, refused launches, a launch on the plot with its datum, the ship's defences, the 3D pictures (about 3 minutes)
 //   node game/tests/browser-check.mjs stagek    1280x800 and 390x844: the Duel. Silent Hunt on the title, the Archer drawn at its depth (its own model, never a frigate), the Search depth row and the Deep suggestion, the layer note, the hidden hunt, the Archer out of action, Help (about 2 minutes)
+//   node game/tests/browser-check.mjs stager    1280x800 and 390x844: the raider (the Convoy rework, PR 1). The raider drawn with a model of its own (never a frigate), seen through the periscope and from outside; a test-setup raid with the escorts' gun, laser and defence missiles at work; what the plot shows of it and nothing after the mission ends (about 3 minutes)
 //   node game/tests/browser-check.mjs stagel    1280x800 and 390x844: the MRCV and its drones (the Convoy plan, PR 2). An MRCV with three surface and two air drones put in by a test hook: each drawn with its own model (never a frigate), near and far, the MRCV's size and mast within the sim's table, and the drones' sizes on screen (about 2 minutes)
 //   node game/tests/browser-check.mjs stagef    1280x800 and the phone: every mission open from the start; sea life as sonar contacts, the Biologic class, the fire confirm, the map, shrimp beds, the outside camera, detail by distance, sounds (about 3 minutes)
 //   node game/tests/browser-check.mjs stagem2   1280x800 and 390x844: the Convoy (the plan, PR 3). The Convoy on the title, its opening line, the convoy drawn with models of its own, the friendly picture on the plot in the soft blue, a friend contact, Help (about 2 minutes)
@@ -23,7 +24,8 @@ import { rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const GAME = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');   // the game folder, as a full path
 const SHOTS = GAME + '/shots', PROFILE = GAME + '/tmp/chrome-profile';
-const HTTP = 8765, DBG = 9333, URL0 = 'http://127.0.0.1:' + HTTP + '/strait-shadow.html';
+// BC_HTTP / BC_DBG: other ports, for when another check is already using these
+const HTTP = +process.env.BC_HTTP || 8765, DBG = +process.env.BC_DBG || 9333, URL0 = 'http://127.0.0.1:' + HTTP + '/strait-shadow.html';
 const only = process.argv[2] || 'all', want = name => only === 'all' || only.split(',').includes(name);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const kids = [];
@@ -699,6 +701,12 @@ async function perf() {
     const cvy = await fpsLive(5), cvyN = await ev('({ships:__G.lod.length,convoy:__G.lod.filter(q=>/merchant|mrcv|frigate/.test(q.kind)).length,detailed:__G.lod.filter(q=>q.detail).length,drones:__G.drones.length,over:__G.sim.state.over})');
     console.log('     ' + name + ' the Convoy, game running: ' + JSON.stringify(cvy) + ' ' + JSON.stringify(cvyN) + ' ' + JSON.stringify(await ev('__G.drawn')));
     note(cvy.fps >= 30 && cvyN.convoy >= 4 && !cvyN.over, name + ': the Convoy with its ships and drones on screen, game running, draws at 30 frames a second or better', cvy);
+    await ev('__G.eyeSet(0); 1');
+    // the raider's air raid (the Convoy rework, PR 1): the most the raider keeps in the air (14: drones and missiles) over the convoy, the escorts' gun, laser and defence missiles at work, the game running
+    await ev(RAIDER_WORLD); await ev('__G.start(7,"duel"); __raid({m:[300,-500],f:[200,-300],r:[-80,-450],rd:[6000,0],drones:11,msl:3}); __G.eyeSet(2,__w.f); __G.eye.az=2.3; __G.eye.el=0.2; __G.eye.r=520; 1');
+    const rd = await fpsLive(5), rdN = await ev('({air:__G.sim.state.air.length,fx:__G.airFx,over:__G.sim.state.over,t:+__G.sim.state.t.toFixed(1)})');
+    console.log('     ' + name + ' the raid (14 in the air at the start), game running: ' + JSON.stringify(rd) + ' ' + JSON.stringify(rdN) + ' ' + JSON.stringify(await ev('__G.drawn')));
+    note(rd.fps >= 30 && rdN.fx.things >= 8 && !rdN.over, name + ': the raid with the most things in the air, the gun, laser and defence missiles at work, game running, draws at 30 frames a second or better', rd);
     await ev('__G.eyeSet(0); 1');
   }
   // the phone tabletop: the plot drawn every frame with the small 3D window on, at one and at two device pixels per CSS pixel (the game never draws finer than two)
@@ -2575,6 +2583,69 @@ async function stagem2() {
   }
 }
 
+// PR 1 of the Convoy rework: the raider and the air raid, set up by hand (no mission uses them yet), at 1280x800 and then on the phone at 390x844
+// A convoy (two merchants, a frigate, an MRCV) off the boat's beam; the raider ahead of the boat; nothing else near. o.drones / o.msl: how many raid things to put in the air.
+const RAIDER_WORLD = 'window.__raid=function(o){ const G=__G, st=G.sim.state, p=st.player, api=G.sim.api; for(const s of st.ships) if(s.kind==="submarine"){ s.x=p.x+40000; s.z=p.z; }'
+  + ' for(const s of st.ships) if(s.kind!=="submarine"){ s.x=p.x+30000; s.z=p.z+30000; } for(const hl of st.helos){ hl.x=p.x+40000; hl.z=p.z+40000; } api.friend();'
+  + ' const C=Math.cos(p.h), S=Math.sin(p.h), at=(a,b)=>({x:p.x+C*a+S*b,z:p.z-S*a+C*b}), wp=[{x:p.x+C*20000,z:p.z-S*20000}], put=(k,a,b)=>{ const q=at(a,b), s=api.addShip({kind:k,convoy:true,x:q.x,z:q.z,h:p.h,wp:wp}); s.speed=0; return s; };'
+  + ' const w={m1:put("merchant",o.m[0],o.m[1]),m2:put("merchant",o.m[0],o.m[1]+130),f:put("frigate",o.f[0],o.f[1]),r:put("mrcv",o.r[0],o.r[1])}; const q=at(o.rd[0],o.rd[1]); w.rd=api.addShip({kind:"raider",x:q.x,z:q.z,h:p.h,wp:[],lT:1e9}); w.rd.speed=0;'
+  + ' for(let i=0;i<(o.drones||0);i++){ const a=at((o.far?7000:2400)+i*70,-300+i*110); api.addAir("drone",a.x,a.z,w.m1.id,w.rd.id); } for(let i=0;i<(o.msl||0);i++){ const a=at((o.far?12000:3800)+i*300,-500+i*200); api.addAir("amsl",a.x,a.z,w.m1.id,w.rd.id); }'
+  + ' G.input.throttle=0; G.input.depthCmd=9; window.__w={m1:w.m1.id,m2:w.m2.id,f:w.f.id,r:w.r.id,rd:w.rd.id}; G.stepFrames(3); return 1; }; 1';
+async function stager() {
+  for (const [w, h, phone, tag] of [[1280, 800, false, '1280'], [390, 844, true, '390']]) {
+    await size(w, h, phone); await open('?test=1&seed=7' + (phone ? '&table=1' : '')); await ev(HELPERS); await ev(RAIDER_WORLD);
+    // the raider seen through the periscope, 1,500 m off: inside the reveal range, so it is classified a raider and drawn with its own model
+    await ev('__G.start(7,"duel"); __raid({m:[500,-700],f:[200,-900],r:[-150,-1000],rd:[1500,0]}); 1');
+    await ev('(function(){ const G=__G, st=G.sim.state, p=st.player, r=st.ships.find(s=>s.id===__w.rd); G.input.depthCmd=9; G.input.throttle=0; G.input.mast=true;'
+      + ' for(let i=0;i<30*40;i++){ p.x=r.x-1500; p.z=r.z; p.depth=9; p.speed=0; p.h=0; r.x=p.x+1500; r.z=p.z; G.stepFrames(1); } G.setScope(true); for(let i=0;i<60;i++){ p.x=r.x-1500; p.z=r.z; p.depth=9; p.speed=0; r.x=p.x+1500; r.z=p.z; G.stepFrames(1); } })(); 1');
+    await frames(6);
+    const sc = await ev('(function(){ const st=__G.sim.state, k=st.tracks.find(q=>q.id===__w.rd), r=st.ships.find(s=>s.id===__w.rd), kinds={}; for(const q of __G.lod.filter(q=>!q.sub)) kinds[q.kind]=(kinds[q.kind]||0)+1; return {scope:__G.game.scope,cls:k&&k.cls,rev:r.rev,kinds:kinds,said:__G.said.filter(m=>/raider/i.test(m)).slice(-1)[0]||""}; })()');
+    await shot('raider-01-periscope-' + tag);
+    note(sc.scope && sc.rev === true && sc.cls === 'raider' && /raider/.test(sc.said) && (sc.kinds.raider || 0) === 1 && (sc.kinds.merchant || 0) >= 2 && (sc.kinds.frigate || 0) === 1, tag + ': through the periscope inside 2 km the raider is revealed (class raider, the message says so), and it is drawn as a raider, never as a frigate (models drawn: ' + JSON.stringify(sc.kinds) + ')', sc);
+    // from outside: the whole ship from the beam, then the deck close up (canisters, radar dome, gun mount, drones on trailers)
+    await ev('__G.setScope(false); __G.input.mast=false; 1');
+    const eye = async (id, az, el, r) => { await ev('(function(){ const G=__G; G.eyeSet(2,' + id + '); G.eye.az=' + az + '; G.eye.el=' + el + '; G.eye.r=' + r + '; G.effects.say("",2,0.02); G.stepFrames(2); })(); 1'); await frames(8); await sleep(300); };
+    const wid = await ev('__w.rd');
+    await eye(wid, 1.3, 0.14, 260);
+    const far = await ev('(function(){ const v=__G.lod.find(q=>q.kind==="raider"); return {lod:v,drawn:__G.drawn3}; })()');
+    await shot('raider-02-outside-' + tag);
+    note(!!far.lod && far.lod.kind === 'raider' && far.drawn.ships >= 5, tag + ': from outside the raider is drawn as a raider, with a model of its own', far);
+    await eye(wid, 0.9, 0.42, phone ? 60 : 110);
+    const near = await ev('__G.lod.find(q=>q.kind==="raider")');
+    await shot('raider-03-deck-' + tag);
+    note(!!near && near.detail && near.px > 150, tag + ': close by, the raider is drawn in full detail', near);
+    // a raid set up by hand: six drones and two missiles come in on the convoy; the escorts' gun, laser and defence missiles act
+    await ev('__G.eyeSet(0); __G.start(7,"duel"); __raid({m:[250,-650],f:[200,-300],r:[-80,-450],rd:[7000,0],drones:6,msl:2,far:true}); 1');
+    const before = await ev('({air:__G.sim.state.air.length,seen:__G.sim.state.air.filter(d=>d.seen).length,fx:__G.airFx})');
+    await ev('__G.map.span=14000; __G.setMap(true); __G.stepFrames(2); 1'); await frames(5);
+    const mapBefore = await ev('__G.map.j.slice(5)');
+    await shot('raider-04-plot-before-a-report-' + tag);
+    note(before.air === 8 && before.seen === 0 && mapBefore[1] === 0 && mapBefore[0] === 0, tag + ': before an escort reports them, the plot shows no drone and no missile (8 in the air, ' + before.seen + ' reported, ' + mapBefore[1] + ' on the plot)', { before, mapBefore });
+    await ev('__G.setMap(false); StraitSim.V.air.gun.drone=0.03; 1');
+    // now the same things brought in close, from ahead of the convoy, so that the picture has them in it
+    await ev('(function(){ const st=__G.sim.state, p=st.player, C=Math.cos(p.h), S=Math.sin(p.h); st.air.forEach((d,i)=>{ const a=d.kind==="amsl"?2600+i*200:650+i*45, b=-150+i*60; d.x=p.x+C*a+S*b; d.z=p.z-S*a+C*b; d.h=p.h+Math.PI; }); })(); 1');      // the gun made weaker for this picture, so that drones live long enough to reach the laser; put back below
+    await eye(await ev('__w.f'), 0.5, 0.12, 300);
+    // on to a moment with the gun and the laser both firing (up to 200 s)
+    const seen = { both: false, gun: 0, laser: 0, sam: 0, t: 0, air: 0 };
+    for (let i = 0; i < 400 && !seen.both; i++) { await ev('__G.stepFrames(15); 1'); await frames(2); const r = await ev('({fx:__G.airFx,t:+__G.sim.state.t.toFixed(1),air:__G.sim.state.air.length})'); seen.gun = Math.max(seen.gun, r.fx.tracers); seen.laser = Math.max(seen.laser, r.fx.lasers); seen.sam = Math.max(seen.sam, r.fx.shots); seen.t = r.t; seen.air = r.air; seen.both = r.fx.tracers > 0 && r.fx.lasers > 0; }
+    await frames(3);
+    await shot('raider-05-raid-' + tag);
+    note(seen.both && seen.air > 0, tag + ': in the raid the gun\'s tracers and the laser beam are drawn together (gun ' + seen.gun + ', laser ' + seen.laser + ', defence missiles ' + seen.sam + ', after ' + seen.t + ' s)', seen);
+    const mid = await ev('({fx:__G.airFx,drawn:__G.drawn3.air,air:__G.sim.state.air.length,shown:__G.sim.state.air.length})');
+    note(mid.fx.things === mid.air && mid.drawn >= mid.air, tag + ': every drone and missile still in the air is drawn (' + mid.fx.things + ' of ' + mid.air + ')', mid);
+    // the plot at that moment: only what an escort has reported
+    const ev1 = await ev('(function(){ const G=__G, st=G.sim.state; G.map.span=6000; G.setMap(true); G.stepFrames(2); return {air:st.air.length,reported:st.air.filter(d=>d.seen).length,marks:(st.airMarks||[]).length}; })()'); await frames(5);
+    const mapNow = await ev('__G.map.j.slice(5)');
+    await shot('raider-06-plot-with-reports-' + tag);
+    note(ev1.reported > 0 && mapNow[1] > 0 && mapNow[1] <= ev1.reported, tag + ': once escorts report them the plot shows them (' + mapNow[1] + ' marks for ' + ev1.reported + ' reported things)', { ev1, mapNow });
+    // the mission ends mid-raid: everything in the air stops being drawn, and the plot drops it
+    await ev('__G.sim.api.end("win","test"); __G.stepFrames(3); __G.setMap(true); 1'); await frames(6);
+    const over = await ev('({fx:__G.airFx,j:__G.map.j.slice(5),mapOpen:__G.game.map,left:__G.sim.state.air.length})');      // on the desktop the end card closes the plot, so its last count is stale: the plot is then not on screen at all
+    note(over.left > 0 && over.fx.things === 0 && over.fx.tracers === 0 && over.fx.lasers === 0 && over.fx.shots === 0 && over.j[0] === 0 && (over.j[1] === 0 || !over.mapOpen), tag + ': after the mission ends nothing from the air list is drawn or on the plot (' + over.left + ' still in the list, 0 drawn)', over);
+    await ev('__G.setMap(false); StraitSim.V.air.gun.drone=0.16; 1');
+  }
+}
+
 // Stage K, the Duel (the plan, PR 2), at 1280x800 and then on the phone at 390x844
 async function stagek() {
   const key = async (code, k, vk) => { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', code, key: k, windowsVirtualKeyCode: vk }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key: k, windowsVirtualKeyCode: vk }); await ev('__G.stepFrames(3); 1'); await frames(3); };
@@ -2663,6 +2734,7 @@ try {
   else if (want('stagegphone')) { await size(390, 844, true); await open('?test=1&seed=7&table=0'); await ev(HELPERS); await stagegPhone(); }
   if (want('stagek')) await stagek();
   if (want('stagel')) await stagel();
+  if (want('stager')) await stager();
   if (want('stagem2')) await stagem2();
   if (want('edge')) await edge();
 } catch (e) { failed++; console.log('FAIL script stopped: ' + (e && e.stack || e)); }
