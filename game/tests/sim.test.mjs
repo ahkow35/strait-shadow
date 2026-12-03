@@ -2521,7 +2521,7 @@ if (want('raider')) {
     parts.push([full.st.air.length === nf && full.rd.n === n1, 'with ' + nf + ' things already in the air (the cap is ' + V.raider.cap + ') it does not launch']); }
   // 2. each defence layer brings down drones, alone (the others switched off for the row and put back)
   const raid = (layer, seed) => keep(A, () => { const w = world(seed || 5, { lT: 1e9 }); const f = w.f;
-    A.gun.drone = layer === 'gun' ? 0.16 : 0; A.gun.msl = layer === 'gun' ? 0.034 : 0; A.jam.p = layer === 'jam' ? 0.06 : 0; A.laser.range = layer === 'laser' ? 2200 : 0; if (layer !== 'all') f.sam = 0;
+    A.gun.drone = layer === 'gun' ? 0.16 : 0; A.gun.msl = layer === 'gun' ? V.missile.gun.low : 0; A.jam.p = layer === 'jam' ? 0.06 : 0; A.laser.range = layer === 'laser' ? 2200 : 0; if (layer !== 'all') f.sam = 0;
     const drones = []; for (let i = 0; i < 6; i++) drones.push(w.api.addAir('drone', 4000 + i * 80, -300 + i * 120, w.m1.id, 0));
     const hp = w.st.ships.filter(q => q.convoy).map(q => q.hp + ':' + q.speed.toFixed(2)); w.run(30 * 130);
     const by = {}; for (const e of ofType(w, 'airDown')) by[e.by] = (by[e.by] || 0) + 1;
@@ -2612,8 +2612,32 @@ if (want('raider')) {
   { const w = world(8, { lT: 1 }); w.f.x = -90000; w.r.x = -90000; w.m1.x = -90000; w.m2.x = -90000; for (const q of [w.f, w.r, w.m1, w.m2]) { q.speed = 0; q.wp = [{ x: -1e6, z: 20000 }]; q.z = 20000; } let mk = 0, offs = [];
     w.run(30 * 60, () => { for (const m of w.st.airMarks || []) { mk++; } });
     parts.push([!(w.st.airMarks && w.st.airMarks.length) && !ofType(w, 'airLaunch').length, 'a launch no escort is within ' + V.raider.area.see + ' m of is never reported (' + ofType(w, 'airLaunch').length + ' reports)']);
-    const v = world(8, { lT: 1 }); v.run(30 * 90); const L = ofType(v, 'airLaunch'), seenAir = (v.st.air || []).filter(d => d.seen).length, mm = v.st.airMarks || [];
-    const off = L.map(e => Math.hypot(e.x - v.rd.x + 5.5 * (v.st.t - e.t), e.z - v.rd.z)); parts.push([L.length >= 2 && L.every(e => e.r === V.raider.area.r) && !L.some(e => 'ship' in e || 'id' in e) && mm.length >= 1, 'launches reach the captain as an area ' + V.raider.area.r + ' m wide with no ship named (' + L.length + ' reports, ' + mm.length + ' still on the plot; ' + seenAir + ' of ' + (v.st.air || []).length + ' things in the air reported by an escort)']); }
+    // the raid itself, watched step by step: what reaches the captain never leads back to the raider
+    const v = world(8, { lT: 1 }); let minMark = 1e9, minShown = 1e9, shownFar = 1e9, shownSeen = 0, seenFar = 1e9, evIdx = 0, evSeen = 0, evFar = 1e9;
+    v.run(30 * 90, () => {
+      const rd = v.rd; for (const m of v.st.airMarks || []) minMark = Math.min(minMark, Math.hypot(m.x - rd.x, m.z - rd.z));
+      for (const d of v.st.air || []) { if (d.shown) { shownSeen++; minShown = Math.min(minShown, Math.hypot(d.x - rd.x, d.z - rd.z)); shownFar = Math.min(shownFar, Math.hypot(d.x - d.x0, d.z - d.z0)); if (!d.seen) shownFar = -1; } }
+      for (; evIdx < v.ev.length; evIdx++) { const e = v.ev[evIdx]; if (e.type !== 'airSeen') continue; evSeen++; const d = (v.st.air || []).find(q => q.id === e.id); if (d) evFar = Math.min(evFar, Math.hypot(d.x - d.x0, d.z - d.z0)); }
+    });
+    const L = ofType(v, 'airLaunch'), seenAir = (v.st.air || []).filter(d => d.seen).length, shownAir = (v.st.air || []).filter(d => d.shown).length, mm = v.st.airMarks || [];
+    parts.push([L.length >= 2 && L.every(e => e.r === V.raider.area.r) && !L.some(e => 'ship' in e || 'id' in e) && mm.length >= 1, 'launches reach the captain as an area ' + V.raider.area.r + ' m wide with no ship named (' + L.length + ' reports, ' + mm.length + ' still on the plot; ' + seenAir + ' of ' + (v.st.air || []).length + ' things in the air reported by an escort, ' + shownAir + ' shown)']);
+    parts.push([minMark >= V.raider.area.off * V.raider.area.lo - V.raider.speed * V.raider.area.life && minMark >= 140 && V.raider.area.off * V.raider.area.lo - 5.5 * V.raider.area.life >= 140 && shownSeen > 0 && minShown >= 140,
+      'over 90 s, at every step, no launch-area centre lies within 140 m of the raider (the nearest was ' + minMark.toFixed(0) + ' m: the centre is at least ' + V.raider.area.off * V.raider.area.lo + ' m off at launch and the raider moves ' + (5.5 * V.raider.area.life).toFixed(0) + ' m in the ' + V.raider.area.life + ' s it lasts), and no shown thing in the air is within 140 m of it (' + minShown.toFixed(0) + ' m over ' + shownSeen + ' shown steps)']);
+    parts.push([V.air.shown >= 1500 && evSeen >= 1 && evFar >= V.air.shown - 1 && shownFar >= V.air.shown - 1,
+      'nothing in the air is shown (on the plot, or reported to the captain as seen) until it is ' + V.air.shown + ' m from where it was launched: ' + evSeen + ' reports, the first at ' + evFar.toFixed(0) + ' m, and every shown thing at least ' + shownFar.toFixed(0) + ' m out, each also reported by an escort']);
+    // a thing seen by an escort but still close to its launch is not shown
+    const near = world(8, { lT: 1e9 }), nd = near.api.addAir('drone', near.f.x + 3000, near.f.z, near.m1.id, near.rd.id); near.run(30 * 3);
+    parts.push([nd.seen === true && nd.shown === false && !ofType(near, 'airSeen').length, 'an escort has a drone on radar 3 s after it was launched 3,000 m from the frigate, and it is not shown (seen ' + nd.seen + ', shown ' + nd.shown + ', ' + ofType(near, 'airSeen').length + ' reports)']); }
+  // 11. fuel: a thing in the air that never reaches its target ditches, and its place is free again
+  keep(A, () => { const w = world(5, { lT: 1e9 }); A.gun.drone = 0; A.gun.msl = 0; A.jam.p = 0; A.laser.range = 0; w.f.sam = 0; const T = w.m1;
+    const turn = (A.msl.speed / 1.2), ms = [];       // a missile at 210 m/s turns no tighter than this circle (m): a ship inside it can be circled, never struck
+    for (let i = 0; i < V.raider.cap; i++) { const d = w.api.addAir('amsl', T.x - 40, T.z + 120, T.id, w.rd.id); d.h = SIM.wrap(SIM.bearing(d.x, d.z, T.x, T.z) + Math.PI / 2); ms.push(d); }
+    const run = n => w.run(n, () => { T.speed = 0; for (const q of [w.m2, w.f, w.r]) q.speed = 0; });
+    run(30 * 10); const alive10 = (w.st.air || []).length, full = w.st.air && w.st.air.length >= V.raider.cap, lock = w.rd.n; w.rd.lT = 0; w.step(); const blocked = w.rd.n === lock; w.rd.lT = 1e9;
+    run(30 * (A.msl.fuel + 5)); const gone = !w.st.air || w.st.air.length === 0, ditched = ofType(w, 'airDown').filter(e => e.by === 'ditch').length, hits = ofType(w, 'airHit').length;
+    w.rd.lT = 0; run(1); const launched = w.rd.n > lock;
+    parts.push([full && alive10 === V.raider.cap && blocked && gone && ditched === V.raider.cap && hits === 0 && launched,
+      V.raider.cap + ' missiles sent at a ship from a place inside their turn circle (' + turn.toFixed(0) + ' m) circle it without a strike: still ' + alive10 + ' in the air after 10 s, the raider held at the cap (' + (blocked ? 'no launch' : 'launched') + '); within the fuel of ' + A.msl.fuel + ' s all ' + ditched + ' ditched (' + hits + ' strikes) and the air is empty (' + gone + '), so the raider launches again (' + launched + ')']); });
   check('raider', parts, parts.length + ' rules hold');
 }
 if (mLines.length) { console.log('Missile balance over 200 seeds (the fixed scene of section 5; every layer counted together):'); for (const l of mLines) console.log(l); }

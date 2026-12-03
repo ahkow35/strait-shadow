@@ -2594,10 +2594,21 @@ const RAIDER_WORLD = 'window.__raid=function(o){ const G=__G, st=G.sim.state, p=
 async function stager() {
   for (const [w, h, phone, tag] of [[1280, 800, false, '1280'], [390, 844, true, '390']]) {
     await size(w, h, phone); await open('?test=1&seed=7' + (phone ? '&table=1' : '')); await ev(HELPERS); await ev(RAIDER_WORLD);
-    // the raider seen through the periscope, 1,500 m off: inside the reveal range, so it is classified a raider and drawn with its own model
-    await ev('__G.start(7,"duel"); __raid({m:[500,-700],f:[200,-900],r:[-150,-1000],rd:[1500,0]}); 1');
-    await ev('(function(){ const G=__G, st=G.sim.state, p=st.player, r=st.ships.find(s=>s.id===__w.rd); G.input.depthCmd=9; G.input.throttle=0; G.input.mast=true;'
-      + ' for(let i=0;i<30*40;i++){ p.x=r.x-1500; p.z=r.z; p.depth=9; p.speed=0; p.h=0; r.x=p.x+1500; r.z=p.z; G.stepFrames(1); } G.setScope(true); for(let i=0;i<60;i++){ p.x=r.x-1500; p.z=r.z; p.depth=9; p.speed=0; r.x=p.x+1500; r.z=p.z; G.stepFrames(1); } })(); 1');
+    // the raider seen through the periscope 3,000 m off, outside the reveal range: it is still a merchant, and drawn as the plain merchant model
+    await ev('__G.start(7,"duel"); __raid({m:[500,-700],f:[200,-900],r:[-150,-1000],rd:[3000,0]}); 1');
+    const hold = d => '(function(){ const G=__G, st=G.sim.state, p=st.player, r=st.ships.find(s=>s.id===__w.rd); G.input.depthCmd=9; G.input.throttle=0; G.input.mast=true;'
+      + ' for(let i=0;i<30*40;i++){ p.x=r.x-' + d + '; p.z=r.z; p.depth=9; p.speed=0; p.h=0; r.x=p.x+' + d + '; r.z=p.z; G.stepFrames(1); } G.setScope(true); for(let i=0;i<60;i++){ p.x=r.x-' + d + '; p.z=r.z; p.depth=9; p.speed=0; r.x=p.x+' + d + '; r.z=p.z; G.stepFrames(1); } })(); 1';
+    await ev(hold(3000)); await frames(6);
+    const pre = await ev('(function(){ const st=__G.sim.state, k=st.tracks.find(q=>q.id===__w.rd), r=st.ships.find(s=>s.id===__w.rd), v=__G.lod.find(q=>q.id===__w.rd); return {scope:__G.game.scope,cls:k&&k.cls,rev:r.rev,model:v&&v.kind,said:__G.said.filter(m=>/raider/i.test(m)).length}; })()');
+    await shot('raider-00-periscope-before-reveal-' + tag);
+    note(pre.scope && !pre.rev && pre.cls !== 'raider' && pre.model === 'merchant' && pre.said === 0, tag + ': 3 km off, outside the reveal range, the raider is not revealed and is drawn as the plain merchant model (model ' + pre.model + ', class ' + pre.cls + ')', pre);
+    // the camera cycle (the F key) names ships as the captain knows them: the unrevealed raider is a merchant ship there too
+    await ev('__G.setScope(false); __G.input.mast=false; 1');
+    const cam = []; for (let i = 0; i < 8; i++) { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'KeyF', key: 'f', windowsVirtualKeyCode: 70 }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyF', key: 'f', windowsVirtualKeyCode: 70 }); await ev('__G.stepFrames(2); 1'); await frames(2); cam.push(await ev('__G.said.filter(m=>/^Camera/.test(m)).slice(-1)[0]||""')); }
+    note(cam.some(m => /merchant ship/.test(m)) && !cam.some(m => /raider/i.test(m)), tag + ': the camera cycle never names the unrevealed raider (' + JSON.stringify([...new Set(cam)]) + ')', cam);
+    await ev('__G.eyeSet(0); 1');
+    // 1,500 m off: inside the reveal range, so it is classified a raider and drawn with its own model
+    await ev('__G.setScope(false); 1'); await ev(hold(1500));
     await frames(6);
     const sc = await ev('(function(){ const st=__G.sim.state, k=st.tracks.find(q=>q.id===__w.rd), r=st.ships.find(s=>s.id===__w.rd), kinds={}; for(const q of __G.lod.filter(q=>!q.sub)) kinds[q.kind]=(kinds[q.kind]||0)+1; return {scope:__G.game.scope,cls:k&&k.cls,rev:r.rev,kinds:kinds,said:__G.said.filter(m=>/raider/i.test(m)).slice(-1)[0]||""}; })()');
     await shot('raider-01-periscope-' + tag);
@@ -2616,12 +2627,12 @@ async function stager() {
     note(!!near && near.detail && near.px > 150, tag + ': close by, the raider is drawn in full detail', near);
     // a raid set up by hand: six drones and two missiles come in on the convoy; the escorts' gun, laser and defence missiles act
     await ev('__G.eyeSet(0); __G.start(7,"duel"); __raid({m:[250,-650],f:[200,-300],r:[-80,-450],rd:[7000,0],drones:6,msl:2,far:true}); 1');
-    const before = await ev('({air:__G.sim.state.air.length,seen:__G.sim.state.air.filter(d=>d.seen).length,fx:__G.airFx})');
+    const before = await ev('({air:__G.sim.state.air.length,seen:__G.sim.state.air.filter(d=>d.shown).length,fx:__G.airFx})');
     await ev('__G.map.span=14000; __G.setMap(true); __G.stepFrames(2); 1'); await frames(5);
     const mapBefore = await ev('__G.map.j.slice(5)');
     await shot('raider-04-plot-before-a-report-' + tag);
     note(before.air === 8 && before.seen === 0 && mapBefore[1] === 0 && mapBefore[0] === 0, tag + ': before an escort reports them, the plot shows no drone and no missile (8 in the air, ' + before.seen + ' reported, ' + mapBefore[1] + ' on the plot)', { before, mapBefore });
-    await ev('__G.setMap(false); StraitSim.V.air.gun.drone=0.03; 1');
+    await ev('__G.setMap(false); window.__gunDrone=StraitSim.V.air.gun.drone; StraitSim.V.air.gun.drone=0.03; 1');
     // now the same things brought in close, from ahead of the convoy, so that the picture has them in it
     await ev('(function(){ const st=__G.sim.state, p=st.player, C=Math.cos(p.h), S=Math.sin(p.h); st.air.forEach((d,i)=>{ const a=d.kind==="amsl"?2600+i*200:650+i*45, b=-150+i*60; d.x=p.x+C*a+S*b; d.z=p.z-S*a+C*b; d.h=p.h+Math.PI; }); })(); 1');      // the gun made weaker for this picture, so that drones live long enough to reach the laser; put back below
     await eye(await ev('__w.f'), 0.5, 0.12, 300);
@@ -2631,10 +2642,12 @@ async function stager() {
     await frames(3);
     await shot('raider-05-raid-' + tag);
     note(seen.both && seen.air > 0, tag + ': in the raid the gun\'s tracers and the laser beam are drawn together (gun ' + seen.gun + ', laser ' + seen.laser + ', defence missiles ' + seen.sam + ', after ' + seen.t + ' s)', seen);
+    const puffs = await ev('__G.airFx');
+    note(puffs.flashes > 0 && puffs.trail > 0, tag + ': the gun\'s muzzle flashes and the defence missiles\' smoke trails are drawn in the raid (' + puffs.flashes + ' flashes, ' + puffs.trail + ' trail puffs)', puffs);
     const mid = await ev('({fx:__G.airFx,drawn:__G.drawn3.air,air:__G.sim.state.air.length,shown:__G.sim.state.air.length})');
     note(mid.fx.things === mid.air && mid.drawn >= mid.air, tag + ': every drone and missile still in the air is drawn (' + mid.fx.things + ' of ' + mid.air + ')', mid);
     // the plot at that moment: only what an escort has reported
-    const ev1 = await ev('(function(){ const G=__G, st=G.sim.state; G.map.span=6000; G.setMap(true); G.stepFrames(2); return {air:st.air.length,reported:st.air.filter(d=>d.seen).length,marks:(st.airMarks||[]).length}; })()'); await frames(5);
+    const ev1 = await ev('(function(){ const G=__G, st=G.sim.state; G.map.span=6000; G.setMap(true); G.stepFrames(2); return {air:st.air.length,reported:st.air.filter(d=>d.shown).length,marks:(st.airMarks||[]).length}; })()'); await frames(5);
     const mapNow = await ev('__G.map.j.slice(5)');
     await shot('raider-06-plot-with-reports-' + tag);
     note(ev1.reported > 0 && mapNow[1] > 0 && mapNow[1] <= ev1.reported, tag + ': once escorts report them the plot shows them (' + mapNow[1] + ' marks for ' + ev1.reported + ' reported things)', { ev1, mapNow });
@@ -2642,7 +2655,7 @@ async function stager() {
     await ev('__G.sim.api.end("win","test"); __G.stepFrames(3); __G.setMap(true); 1'); await frames(6);
     const over = await ev('({fx:__G.airFx,j:__G.map.j.slice(5),mapOpen:__G.game.map,left:__G.sim.state.air.length})');      // on the desktop the end card closes the plot, so its last count is stale: the plot is then not on screen at all
     note(over.left > 0 && over.fx.things === 0 && over.fx.tracers === 0 && over.fx.lasers === 0 && over.fx.shots === 0 && over.j[0] === 0 && (over.j[1] === 0 || !over.mapOpen), tag + ': after the mission ends nothing from the air list is drawn or on the plot (' + over.left + ' still in the list, 0 drawn)', over);
-    await ev('__G.setMap(false); StraitSim.V.air.gun.drone=0.16; 1');
+    await ev('__G.setMap(false); StraitSim.V.air.gun.drone=window.__gunDrone; 1');
   }
 }
 
