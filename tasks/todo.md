@@ -62,11 +62,18 @@ PR 2 puts these pieces into the Convoy and changes the escorts' movement, the st
 ### Layout (all distances are starting values for the builder to tune against the balance rows)
 
 - **The route** stays as it is: 10 km, in a random direction east or west, at 12 knots, with the five merchants in two columns.
-- **The narrows** is the stretch of the route from about 4 km to 6 km along it. The plot shows it as a marked band across the route, labelled "The narrows", with the two posts as small marks. No land is drawn.
-- **The posts** are at the middle of the narrows, about 1.2 km either side of the route. Which post is the frigate's and which the MRCV's is random, and the intelligence report names both.
+- **The narrows** is the stretch of the route from about 3 km to 5 km along it. The plot shows it as a marked band across the route, labelled "The narrows", with the two posts as small marks. No land is drawn.
+- **The posts** are at the middle of the narrows (4 km along), about 1.2 km either side of the route. Which post is the frigate's and which the MRCV's is random, and the intelligence report names both.
 - **Escorts at the start:** each escort starts at its post, not beside the convoy, so the convoy sails toward its umbrella.
-- **The Archer** waits just past the narrows, 6.5 to 7.5 km along the route and 1.5 to 2 km off it on the MRCV's side. It creeps about there as today, with six torpedoes.
-- **Ordinary traffic and the raider** sail beyond the narrows. There are two ordinary merchants and the raider on lanes 8 to 12 km along the route and 2 to 4 km off it, so the player has to pick the right ship. Today's other traffic (a lane merchant well to the other side, a trawler) stays.
+- **The Archer** waits just past the narrows where it waits today: 7.4 to 8.4 km along the route and 1.7 to 1.9 km off it, on the MRCV's side. It creeps about there as today, with six torpedoes.
+- **The raider** sails toward the convoy on a lane 3 km off the route on the frigate's side, starting about 12.5 km along it (beyond the route's end), at its merchant speed. **Two ordinary merchants** sail lanes near it (8 to 13 km along, 2 to 4 km off, either side), so the player has to pick the right ship. Today's other traffic (a lane merchant well to the other side, a trawler) stays.
+- **Measured before the build (2026-12-04, 10 seeds, idle player, escorts pinned at their posts):**
+  - The first draft above (narrows at 4–6 km, Archer at 6.5–7.5 km, raider 8–12 km) failed. The raider launched at the frigate's post 16 s in, and the Archer fired on the MRCV at its post as early as 30 s.
+  - The layout as now written works:
+    - The first launch comes at 316 to 439 s, as the lead merchant reaches 2.3 to 3.1 km along, just before the narrows.
+    - The Archer's first torpedo comes at 687 s or later, always at a merchant.
+    - The boat starts 1.7 to 2.3 km from the nearer post. The balance rows show whether that is too close.
+  - These geometry changes keep every rule part 1 shipped: the raider still aims at the nearest convoy ship, and the Archer still listens for every convoy ship.
 - **Random numbers:** the raider and the new traffic use the raider's own random stream, added in PR 1, so nothing else in the mission's draw order shifts more than it must.
 
 ### Holding a post
