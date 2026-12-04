@@ -2,7 +2,7 @@
 
 Source: the approved design, `tasks/2026-12-03-convoy-narrows-design.md`. That document is the spec. This plan only orders the work and pins down the terms the tests must check. There is no VISION.md in this repo, so there is no fit check. The previous plan (stage 2, the Convoy, PRs #7 to #9) is done and stays in git history.
 
-PR 1: PR #14 (merged 2026-12-04). PR 2: claimed-by: convoy rework part 2 2026-12-04
+PR 1: PR #14 (merged 2026-12-04). PR 2: PR #15 (draft)
 
 **Proposed mode:** one build now, as two pull requests in sequence, the second built after the first merges (not stacked), as in stage 2.
 - Each is built by a background builder on its own branch, checked by the main session, and opened as a draft PR.
