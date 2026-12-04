@@ -3270,9 +3270,10 @@ function createSim(opts){
   function escorts(){ const l=[]; for(const s of st.ships) if(s.convoy&&!s.out&&(s.kind==='frigate'||s.kind==='mrcv')) l.push(s); return l; }
   function raiderLaunch(s){
     const R=V.raider, T=nearestConvoy(s.x,s.z,R.reach);
-    s.lT=1;      // nothing in reach, or the air is full: it looks again in a second
-    if(!T||(st.air&&st.air.length>=R.cap)) return;
-    const msl=(s.n+1)%R.msl===0, jam=st.ships.some(q=>q.kind==='mrcv'&&q.convoy&&!q.out&&Math.hypot(q.x-s.x,q.z-s.z)<R.jamR);
+    s.lT=1;      // nothing in reach, or no room in the air for the whole launch: it looks again in a second
+    const msl=(s.n+1)%R.msl===0;
+    if(!T||(st.air?st.air.length:0)+(msl?1:R.wave)>R.cap) return;
+    const jam=st.ships.some(q=>q.kind==='mrcv'&&q.convoy&&!q.out&&Math.hypot(q.x-s.x,q.z-s.z)<R.jamR);
     for(let i=0;i<(msl?1:R.wave);i++) addAir(msl?'amsl':'drone',s.x+rr5(-60,60),s.z+rr5(-60,60),T.id,s.id);
     s.n++; s.lT=rr5(R.gap[0],R.gap[1])*(jam?R.jamK:1);
     // an escort in sight of the launch reports it as an area, never the ship: the centre is off the raider by up to `off`
