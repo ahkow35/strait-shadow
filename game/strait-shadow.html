@@ -734,7 +734,8 @@ body.table #tset:not(.m) #ts-tubes,body.table #tset:not(.m) #ts-cancel{display:n
         <li><b>Missile.</b> Two tubes start with an anti-ship missile, and two more wait in the rack. A missile reaches 9 km, far beyond a torpedo, and flies there in under a minute. It has no wire: it goes where the solution says the ship will be, then its own radar picks the ship nearest that point, neutral or not. It needs a selected contact with a solution graded Poor or better (a rough aim is enough, because its radar searches for itself) that puts the ship between 1.5 and 9 km, and the boat no deeper than 60 m and no faster than 6 kn. <b>Update missile</b> (Z, or the Update button on the plot) sends every missile in flight the current solution, but only while the boat is at periscope depth with the mast up, where it can be seen. A missile that had locked lets go and searches again from the new aim point. The flight is short, so have the mast up before you fire if you mean to update. <b>Route</b>, in Settings, is Direct or a Dog-leg to the left or right: a dog-leg flies out to one side and turns in, which takes about 20 s longer and needs the ship at least 5 km off (closer than that it flies direct, and says so). It comes in from a side the ship is not watching, so even an alert frigate is slow to react. The launch flame still shows them where the boat is. Swapping a tube between torpedo and missile takes 60 s and no other tube reloads meanwhile; silent running pauses it. Sea-skim stays very low and is seen late, but meets the ship's gun. Pop-up climbs, is seen early and gives the ship's missile defence more time, but dives steeply, is harder for the gun and strikes amidships more often. A hit amidships does twice the damage of a hit forward or aft; a hit forward puts the ship's gun out of action. A frigate defends itself with its missile defence, its gun and chaff decoys, jams the missile's radar once it is alert, which makes it lock a little later, and turns bow-on; two missiles together are harder to stop. The launch breaks the surface with a flame: it ends silent running, and about 15 s later they search where it came up. All of these are game values.</li>
         <li><b>Search depth.</b> A torpedo set Shallow searches near the surface for ships and passes over a submarine below it. Set Deep, it searches at one depth chosen at launch from the contact's layer note, then follows its target up or down. Fire control suggests Deep when the target is a submarine.</li>
         <li><b>The Archer.</b> In Silent Hunt, and sometimes in Free Patrol, an Archer-class submarine hunts you. It is about as quiet as you are and listens as well; it creeps, stops to listen and sprints. Nothing tells you when it has heard you, so listen for it first, stay slow and quiet, and set your torpedo Deep.</li>
-        <li><b>The Convoy.</b> In Convoy the ships crossing the area are on your side, and a torpedo that hits one of them loses the mission. Their frigate and combat vessel do not search until the convoy is in danger; then they ping, fly their helicopter and send out drones, and they may take you for the Archer. Each soft blue circle on the plot is a place the convoy suspects a submarine is: stay out of one, or use the periscope.</li>
+        <li><b>The Convoy.</b> In Convoy the ships crossing the area are on your side, and a torpedo that hits one of them loses the mission. Their frigate and combat vessel hold their posts at the narrows, both marked on the plot, until the convoy is through it. They do not search until the convoy is in danger; then they ping, fly their helicopter and send out drones, and they may take you for the Archer. Each soft blue circle on the plot is a place the convoy suspects a submarine is: stay out of one, or use the periscope. While an air raid is on they put their effort into the defence and search less. Once the convoy reports a first raid the combat vessel leaves its post and goes to the launch area.</li>
+        <li><b>The raider.</b> A raider is an ordinary-looking merchant on the traffic lane beyond the narrows. It launches missiles and drones at the convoy from out of sight; each launch is marked on the plot only as an area. Only your boat's weapons put it out of action, and sinking it earns the third star in Convoy. Putting the Archer out of action ends the mission, so sink the raider first.</li>
         <li><b>Identify yourself.</b> Hold the periscope up for about two seconds within 2 km of a convoy frigate or combat vessel and they know who you are: they drop every suspicion that holds your position and form no new one for 90 seconds. Torpedoes they have already launched carry on, and a sighting while the periscope rises can still bring an attack.</li>
         <li><b>Slip away.</b> When a torpedo is in the water, release a noisemaker, turn away and go deep and quiet. You carry four (a game value).</li>
         <li><b>Damage control.</b> A torpedo hit holes one of the four sections, shakes the whole boat and may start a fire; so does hitting the seabed fast, or a ship's hull overhead at periscope depth. The damage panel shows each section: water in blue, fire in orange, smoke in grey, the injured as a number, and a marker where the damage-control team works. Water comes in faster the deeper you are, and the pumps are weaker deep, so go shallower and keep some speed: the planes hold up a heavy boat. Send the team with 1 to 4 or a tap; it puts out fire first, then plugs the hole, then pumps. A burning section can be sealed once: the fire dies, but everyone inside is hurt. Below the red crush line on the depth gauge the hull gives way. As a last resort the emergency blow (B twice) drives the boat to the surface: loud, and only once.</li>
@@ -892,8 +893,9 @@ const V={
   // The raider (a merchant ship that is a warship in disguise), its attack drones and missiles, and the escorts' defence against them. Every figure is a game value chosen for play.
   // The raider: hp 1 (one torpedo or one of the boat's missiles puts it out of action); it sails and sounds like a merchant. A periscope look within `reveal` metres shows what it is.
   // It sends something at the nearest convoy ship within `reach`, a wave of `wave` drones every `gap` seconds (a missile instead on every `msl`th launch), and no more than `cap` things in the air at once.
+  // A raid is in progress from its first launch until nothing is in the air and it has been `quiet` seconds since its last.
   // An MRCV (a friend) within `jamR` stretches its launch gap `jamK` times over. A launch is reported by an escort within `area.see` of it as an area `area.r` wide, its centre up to `area.off` off the raider, shown for `area.life` s.
-  raider:{hp:1,speed:5.5,noise:0.55,hl:50,hb:7,reveal:2000,reach:7000,gap:[16,24],wave:3,msl:4,cap:14,jamR:5000,jamK:2.4,area:{r:1300,off:700,lo:0.8,life:75,see:12000}},
+  raider:{hp:1,speed:5.5,noise:0.55,hl:50,hb:7,reveal:2000,reach:7000,gap:[16,24],quiet:60,wave:3,msl:4,cap:14,jamR:5000,jamK:2.4,area:{r:1300,off:700,lo:0.8,life:75,see:12000}},
   // Things in the air (st.air, a list that exists only once a test setup or a mission makes one): an attack drone ('drone') or a raider's missile ('amsl'). hit: how near it must come to strike.
   // An escort (a friend's frigate or MRCV) sees a drone within `see.drone` and a missile within `see.msl`, and acts after the frigate's usual reaction time. Each second, in this order, one layer after another:
   // the gun (a chance against a drone or a missile within `range`; the missile chance is the frigate's own against a low missile), jamming (a drone within `range` loses its way and falls into the sea after `fall` s),
@@ -901,6 +903,12 @@ const V={
   air:{drone:{speed:40,alt:70,hit:35,fall:3.5,fuel:300},msl:{speed:210,alt:25,hit:45,fuel:60},see:{drone:5000,msl:9000},shown:1500,gun:{range:2600,drone:0.16,msl:0},jam:{range:3200,p:0.06},laser:{range:2200,time:4}},
   friend:{max:3,area:7000,near:6000,idR:2000,idT:90,idMast:1.5},      // the friendly picture store holds at most this many pictures; a unit acts on the nearest within `area`; a detection within `near` of a convoy ship threatens it; the identify mark: within idR of an escort, mast up for idMast s, lasts idT s
   convoy:{speed:6.17,hp:2,noise:0.55,turn:0.03,hl:50,hb:7,len:10000,extra:300,torps:6},      // a convoy merchant: 12 kn, one torpedo sinks it; the route is len long and the time limit is its crossing plus extra
+  // The narrows: the stretch of the route from `at`-`half` to `at`+`half` metres along it, drawn on the plot as a band `wide` metres either side of the route. Each escort holds a post at the middle of it (`at`),
+  // `side` metres off the route, the frigate on one side and the combat vessel on the other; a ship is "at its post" within `r` metres of it. A posted frigate goes after a firm submarine picture only while it is
+  // within `chase` of the post, and is turned back at `leash` from it. The raider sails a lane `rdOff` metres off the route on the frigate's side, from about `rdAlong` metres along it, toward the convoy;
+  // `traffic` ordinary merchants sail lanes `lane` metres along the route and `laneOff` off it, either side. The Archer waits `wait` metres along the route and `waitOff` off it, on the combat vessel's side.
+  // The combat vessel leaves its post for a launch area at `chaseSpeed` and circles it `ring` metres from the middle; it rejoins `rejoin` metres behind the last merchant. An engaged escort's ping gap grows `engaged` times over.
+  post:{at:4000,half:1000,wide:1800,side:1200,r:300,chase:2000,leash:2200,rdOff:3000,rdAlong:[12400,13200],rdOffJ:[2800,3200],traffic:2,lane:[8000,13000],laneOff:[2000,4000],wait:[7400,8400],waitOff:[1300,1500],chaseSpeed:8,ring:1500,rejoin:600,engaged:2},
   strait:{clear:1800,away:360},
   patrol:{points:100,gap:240,gapMin:120,range:3300,restock:45,gone:150,max:3,lost:6500},
   // neutral traffic: hl and hb are the half length and half beam a torpedo has to find; fine is what a hit costs in Free Patrol
@@ -1276,43 +1284,56 @@ const MISSIONS={
     }},
   convoy:{name:'Convoy',combat:true,timeLimit:2000,life:['whale','dolphin','fish','fish'],reach:5000,timeout:'Mission failed: the convoy did not clear the area in time.',
     objective:'Keep the convoy safe: put the Archer-class submarine hunting it out of action, or see the convoy through.',
-    brief:'Five merchant ships cross the area in two columns at 12 knots, with a frigate and its helicopter on one flank (the intelligence report says which) and a combat vessel with its drones on the other; the map shows the route they will take. They are on your side. An Archer-class submarine is waiting somewhere ahead of them to sink one. Find it and put it out of action, or at least keep the convoy clear of it. The escorts do not search until the convoy is in danger, and then they may take you for the Archer: a blue circle on the map is where they think a submarine is. Hold the periscope up near an escort and they will know you. A torpedo into the convoy loses the mission.',
-    stars(st,win){ return [[win,'Convoy through, no ship sunk'],[win&&unhurt(st),'No damage'],[win&&st.ships.every(s=>!s.convoy||s.hp>=s.max),'No convoy ship damaged']]; },
+    brief:'Five merchant ships cross the area at 12 knots, with a frigate and its helicopter holding one post at the narrows and a combat vessel with its drones holding the other; the map marks the narrows, both posts and the route the convoy will take. They are on your side. An Archer-class submarine is waiting just past the narrows to sink one of the merchants. Beyond the narrows a raider disguised as a merchant ship sails among the traffic: it sends attack drones and missiles at the convoy, the escorts shoot them down, and it cannot hurt your boat. It looks and sounds like any merchant, and only a close look through the periscope shows what it is. The combat vessel leaves its post to chase the raider\'s launches. Putting the Archer out of action ends the mission, so the raider must be sunk first to earn the third star. The escorts do not search until the convoy is in danger, and then they may take you for the Archer: a blue circle on the map is where they think a submarine is. Hold the periscope up near an escort and they will know you. A torpedo into the convoy loses the mission.',
+    stars(st,win){ return [[win,'Convoy through, no ship sunk'],[win&&unhurt(st),'No damage'],[win&&st.ships.some(s=>s.kind==='raider'&&byBoat(s)),'The raider sunk by your boat']]; },
     setup(G){
-      const st=G.st, rr=G.rr, C=V.convoy, A=V.archer, dir=rr(0,1)<0.5?1:-1, z0=rr(-3000,-2500), x0=-dir*C.len/2, xe=dir*C.len/2, h=dir>0?0:PI, fl=rr(0,1)<0.5?1:-1;
+      const st=G.st, rr=G.rr, C=V.convoy, A=V.archer, P=V.post, dir=rr(0,1)<0.5?1:-1, z0=rr(-3000,-2500), x0=-dir*C.len/2, xe=dir*C.len/2, h=dir>0?0:PI, ms=rr(0,1)<0.5?1:-1;
       G.friend(); st.timeLimit=C.len/C.speed+C.extra;
-      const rt={kind:'route',x:x0,z:z0,r:0,label:'Planned route',done:false,x2:xe,z2:z0}; st.marks.push(rt);
+      const at=(a,o)=>({x:x0+dir*a,z:z0+o}), rt={kind:'route',x:x0,z:z0,r:0,label:'Planned route',done:false,x2:xe,z2:z0}; st.marks.push(rt);
       const lead={x:x0,z:z0,h:h}, goal=z=>[{x:xe+dir*3000,z:z}];
       let first=null;
       for(const e of [{ahead:400,side:-350},{ahead:-200,side:-350},{ahead:-800,side:-350},{ahead:100,side:350},{ahead:-500,side:350}]){
         const q=station(lead,e), m=G.addShip({kind:'merchant',convoy:true,x:q.x,z:q.z,h:h,wp:goal(q.z)}); if(!first) first=m;
       }
-      // the combat vessel (with its drones) on one flank, the frigate (with its helicopter) on the other
-      const mq=station(lead,{ahead:-100,side:fl*1000}), fq=station(lead,{ahead:300,side:-fl*1000});
-      const mr=G.addShip({kind:'mrcv',convoy:true,x:mq.x,z:mq.z,h:h,wp:goal(mq.z)}); mr.speed=C.speed; G.addDrones(mr);
-      const fe={ship:first.id,ahead:-100,side:350-fl*1000,stay:true}, f=G.addShip({convoy:true,x:fq.x,z:fq.z,h:h,escort:fe});
-      G.addHelo(f,false);
-      // the escort commander shares the formation: the intelligence report at the start names the frigate's flank (esc: -1 north, that is -z, or 1 south)
-      rt.esc=f.z<z0?-1:1; st.objective+=' Intelligence: the frigate holds the '+(rt.esc<0?'north':'south')+' flank.';
-      // the Archer lies ahead of the convoy, off the escorts' flank (clear of their sonar and the drones' line) and within reach of the nearer column, and creeps about there
-      const aq=station(lead,{ahead:rr(7000,8000),side:-fl*rr(1700,1900)}), wp=[];
+      // the narrows and the two posts at its middle, one each side of the route: the combat vessel (ms: the side of the route it is on, -1 north that is -z, or 1 south) and, on the other, the frigate.
+      // Each escort starts at its post, so the convoy sails toward its umbrella.
+      const n0=at(P.at-P.half,0), n1=at(P.at+P.half,0), mp=at(P.at,ms*P.side), fp=at(P.at,-ms*P.side);
+      st.marks.push({kind:'narrows',x:n0.x,z:n0.z,r:P.wide,label:'The narrows',done:false,x2:n1.x,z2:n1.z});
+      // both face back along the route, toward the convoy coming up to them (so the combat vessel's drones, which hold a line ahead of it, cover the approach and not the water where the Archer waits)
+      const mr=G.addShip({kind:'mrcv',convoy:true,x:mp.x,z:mp.z,h:h+PI,wp:goal(mp.z)}); mr.speed=0; G.addDrones(mr);
+      // the frigate takes the close escort station beside the first merchant (fe) only once the narrows is passed
+      const fe={ship:first.id,ahead:-100,side:350-(-ms*dir)*1000,stay:true}, f=G.addShip({convoy:true,x:fp.x,z:fp.z,h:h+PI});
+      f.speed=0; G.addHelo(f,false);
+      mr.post={x:mp.x,z:mp.z,left:false,chase:null,back:false}; f.post={x:fp.x,z:fp.z,left:false,then:fe};
+      st.marks.push({kind:'post',x:fp.x,z:fp.z,r:P.r,label:'Frigate post',done:false},{kind:'post',x:mp.x,z:mp.z,r:P.r,label:'Combat vessel post',done:false});
+      // the escort commander shares the formation: the intelligence report at the start names the frigate's post (esc: -1 north, that is -z, or 1 south)
+      rt.esc=f.z<z0?-1:1; st.objective+=' Intelligence: the frigate holds the '+(rt.esc<0?'north':'south')+' post and the combat vessel the '+(rt.esc<0?'south':'north')+' post at the narrows. A raider disguised as a merchant may be among the traffic beyond them.';
+      // the Archer lies just past the narrows, off the route on the combat vessel's side (so that the combat vessel leaving its post opens the way to it), and creeps about there
+      const aq=at(rr(P.wait[0],P.wait[1]),ms*rr(P.waitOff[0],P.waitOff[1])), wp=[];
       for(let i=0;i<3;i++) wp.push({x:aq.x+rr(-500,500),z:aq.z+rr(-300,300)});
       const a=G.addShip({kind:'submarine',x:aq.x,z:aq.z,h:brg(aq.x,aq.z,wp[0].x,wp[0].z),target:true,depth:Math.max(25,st.layer-rr(15,25)),wp:wp});
       a.tpic={base:0,level:0,x:0,z:0,err:0,age:0,fixAge:0,cues:0};      a.torps=C.torps;      // an ambush with six torpedoes (V.convoy.torps), not the duel's four
+      // the raider sails toward the convoy on a lane off the route on the frigate's side, from beyond the route's end; its own random stream (the fifth) places it
+      const ra=G.rr5(P.rdAlong[0],P.rdAlong[1]), rq=at(ra,-ms*G.rr5(P.rdOffJ[0],P.rdOffJ[1]));
+      G.addShip({kind:'raider',x:rq.x,z:rq.z,h:h+PI,wp:[{x:rq.x-dir*30000,z:rq.z}]});
       for(let i=0;i<4;i++) st.bed.shoals.push({x:(i%2?1:-1)*rr(1300,2900),z:rr(-2300,-300),r:rr(180,320),h:rr(60,110)});
     },
-    // a merchant on a lane well to the other side of the player from the route
+    // a merchant on a lane well to the other side of the player from the route, and a fishing boat; then (from the raider's stream) ordinary merchants on lanes toward the convoy near the raider's
     traffic(G){
-      const rr=G.rr2, sd=rr(0,1)<0.5?1:-1;
+      const rr=G.rr2, sd=rr(0,1)<0.5?1:-1, P=V.post, mk=G.st.marks.find(k=>k.kind==='route'), dir=mk.x2>mk.x?1:-1;
       lane(G,sd*rr(2000,4000),rr(1500,3500),PI/2,rr(2000,4000));
       trawl(G,-sd*rr(2500,4000),rr(1500,3000));
+      for(let i=0;i<P.traffic;i++){
+        const a=G.rr5(P.lane[0],P.lane[1]), o=(G.rr5(0,1)<0.5?1:-1)*G.rr5(P.laneOff[0],P.laneOff[1]), x=mk.x+dir*a, z=mk.z+o;
+        G.addNeutral('merchant',x,z,[{x:x-dir*30000,z:z}]);
+      }
     },
     // the Archer's torpedoes still in the water when it is put out of action, or any it has fired while the convoy leaves, decide the mission once they have all ended; only an Archer put out of action earns the wait at the time limit
     wait(G){ const a=G.st.ships.find(k=>k.kind==='submarine'); return !!a&&a.out&&convoyTorps(G.st); },
     tick(G){
       const st=G.st; let a=null, lost=false, through=true;
       const mk=st.marks.find(k=>k.kind==='route'), dir=mk.x2>mk.x?1:-1;
-      for(const s of st.ships){ if(s.kind==='submarine') a=s; else if(s.convoy){ if(s.out) lost=true; else if((s.x-mk.x2)*dir<0) through=false; } }
+      for(const s of st.ships){ if(s.kind==='submarine') a=s; else if(s.convoy){ if(s.out) lost=true; else if(s.kind==='merchant'&&(s.x-mk.x2)*dir<0) through=false; } }      // through: the merchants only, the escorts need not cross the line
       if(lost) G.end('lose','Mission failed: a convoy ship was sunk.');      // a convoy ship sunk in the same step the Archer is put out of action is a loss too
       else if(convoyTorps(st)) return;
       else if(a.out) G.end('win','The Archer is out of action: the convoy is safe.');
@@ -1817,7 +1838,7 @@ function createSim(opts){
   const SUB=-1;
   for(let i=0;i<V.tubes;i++){ const w=i<V.load.t?'torpedo':'missile'; st.player.tube.push({s:w,w:w,to:'',q:'',t:0}); }
   tubeCount();
-  const API={st:st,rr:rr,rr2:rr2,rr3:rr3,rr4:rr4,addBio:addBio,addShip:addShip,addNeutral:addNeutral,addHelo:addHelo,removeShip:removeShip,detect:(kind,x,z)=>detect(st.enemy,true,kind,x,z),detectSub:(s,kind,x,z)=>detect(s.pic,false,kind,x,z),end:end,emit:emit,friend:friendStore,addDrone:addDrone,addDrones:addDrones,addAir:addAir};
+  const API={st:st,rr:rr,rr2:rr2,rr3:rr3,rr4:rr4,addBio:addBio,addShip:addShip,addNeutral:addNeutral,addHelo:addHelo,removeShip:removeShip,detect:(kind,x,z)=>detect(st.enemy,true,kind,x,z),detectSub:(s,kind,x,z)=>detect(s.pic,false,kind,x,z),end:end,emit:emit,friend:friendStore,addDrone:addDrone,addDrones:addDrones,addAir:addAir,rr5:rr5};
   M.setup(API);
   if(M.traffic) M.traffic(API);
   if(M.endless){ for(let i=0;i<V.bio.max;i++){ st.lifeT=0; lifeAround(); } } else seaLife(API,M.life,M.reach||3300);
@@ -3182,6 +3203,7 @@ function createSim(opts){
       if(w) s.h=turnTo(s.h,brg(s.x,s.z,w.x,w.z),V.cargo.turn*dt);
       s.speed+=((s.hp<V.ship.hp?V.cargo.hurt:V.cargo.speed)-s.speed)*(1-Math.exp(-dt*0.2));
     }
+    else if(s.kind==='mrcv'&&s.post&&!s.post.left) mrcvPost(s,dt);
     else if(s.kind==='mrcv'){
       // the MRCV holds its route whatever happens (it fights nothing yet); a hit slows it
       let w=s.wp[s.wi];
@@ -3190,13 +3212,20 @@ function createSim(opts){
       s.speed+=((s.hp<V.mrcv.hp?V.mrcv.hurt:s.convoy?V.convoy.speed:V.mrcv.speed)-s.speed)*(1-Math.exp(-dt*0.2));
     }
     else{
-      let wantH=s.h, wantV=S.patrol;
+      let wantH=s.h, wantV=S.patrol, PO=s.post&&!s.post.left?s.post:null;
+      if(PO&&narrowsPassed()){ PO.left=true; s.escort=PO.then; PO=null; }      // the narrows is passed: the frigate leaves its post for the close escort station
       const th=s.threat?torpById(s.threat):null; if(s.threat&&!th) s.threat=0;
       if(s.fleeT>0) s.fleeT-=dt;
       const ms=th||!st.missiles.length?null:incoming(s);
       if(th){ s.mode='evade'; wantH=brg(th.x,th.z,s.x,s.z); wantV=S.flee; }
       else if(ms){ s.mode='defend'; wantH=brg(s.x,s.z,ms.x,ms.z); }      // Stage J: bow-on to the nearest missile it has seen, once a known torpedo has been dealt with
       else if(s.fleeT>0){ s.mode='evade'; wantH=s.fleeH; wantV=S.flee; }
+      else if(PO&&!(tr.base>=3&&Math.hypot(tr.x-PO.x,tr.z-PO.z)<V.post.chase&&Math.hypot(s.x-PO.x,s.z-PO.z)<V.post.leash)){
+        // a frigate with a post (only the Convoy gives one) steers back to it and slows to a hold within it; it goes after a firm submarine picture (the else below) only while that picture is within V.post.chase
+        // of the post and the frigate within V.post.leash of it, and things in the air never move it
+        const d=Math.hypot(PO.x-s.x,PO.z-s.z); s.mode='post';
+        if(d>=V.post.r){ wantH=brg(s.x,s.z,PO.x,PO.z); wantV=clamp(d*0.03,1,S.patrol); } else wantV=0;
+      }
       else if(s.escort&&(tr.base===0||(s.escort.stay&&!(tr.base>=3&&Math.hypot(tr.x-s.x,tr.z-s.z)<2200)))){
         // an escort keeps its place beside the ship it guards; the close escort leaves it only for a firm position near by
         const c=shipById(s.escort.ship)||s, q=station(c,s.escort), ax=q.x+Math.cos(c.h)*300-s.x, az=q.z-Math.sin(c.h)*300-s.z;
@@ -3239,7 +3268,7 @@ function createSim(opts){
       if(tr.base>=2||s.guard||sweep){
         s.pingT-=dt;
         if(s.pingT<=0){
-          s.pingT=tr.base>=3?6:tr.base===2||sweep?9:12;
+          s.pingT=(tr.base>=3?6:tr.base===2||sweep?9:12)*(engaged(s)?V.post.engaged:1);
           const d=Math.hypot(p.x-s.x,p.z-s.z), sk=sinkOf(s);
           emit('ping',fromFriend({src:'ship',id:s.id,x:s.x,z:s.z,d:d},s)); heardPing('ship',s.x,s.z,d);
           eachSub(sideOf(s),q=>{ const dq=Math.hypot(q.x-s.x,q.z-s.z), Ra=(tr.base>=2||sweep?V.sonar.active:V.sonar.guard)*(q.below?V.layer.active:1)*D.det;
@@ -3270,6 +3299,40 @@ function createSim(opts){
   }
   // the escorts: a friend's frigate or MRCV in action
   function escorts(){ const l=[]; for(const s of st.ships) if(s.convoy&&!s.out&&(s.kind==='frigate'||s.kind==='mrcv')) l.push(s); return l; }
+  // The Convoy's narrows is passed once the last convoy merchant still in action has crossed its far end.
+  function narrowsPassed(){
+    const nk=st.marks.find(k=>k.kind==='narrows'); if(!nk) return false;
+    const dir=nk.x2>nk.x?1:-1; for(const c of st.ships) if(c.convoy&&c.kind==='merchant'&&!c.out&&(c.x-nk.x2)*dir<0) return false;
+    return true;
+  }
+  // A raid is in progress from the raider's first launch until nothing is in the air and it has not launched for V.raider.quiet seconds. An escort with a post is engaged while a raid is in progress and
+  // something in the air is within its gun's reach: it then searches less (its sonar's ping gap grows, and its helicopter is not sent on a new sortie). No other ship has a post.
+  function engaged(e){
+    if(!e.post||st.raidT===undefined||!st.air) return false;
+    if(!st.air.length&&st.t-st.raidT>=V.raider.quiet) return false;
+    for(const d of st.air) if(!d.dead&&Math.hypot(d.x-e.x,d.z-e.z)<=V.air.gun.range) return true;
+    return false;
+  }
+  // The combat vessel at its post (only the Convoy gives it one). It holds the post until an escort reports a launch, then leaves it for the newest launch area and circles it at V.post.ring from its middle (it is never told
+  // which ship is the raider: the jamming works on whatever raider is in range). It comes back to a place behind the last convoy merchant, and then holds its route as usual, once the raider is out of action or the
+  // narrows is passed. Never having chased, it leaves the post when the narrows is passed.
+  function mrcvPost(s,dt){
+    const P=V.post, PO=s.post, rd=st.ships.find(q=>q.kind==='raider'), over=narrowsPassed(), out=!rd||rd.out; let wantH=s.h, wantV=0;
+    if(PO.chase===null&&!out&&!over&&st.airMarks&&st.airMarks.length) PO.chase={x:0,z:0,t:-1};
+    if(PO.chase&&!PO.back){ for(const m of st.airMarks||[]) if(m.t>PO.chase.t) PO.chase={x:m.x,z:m.z,t:m.t}; if(out||over) PO.back=true; }
+    if(PO.chase&&!PO.back){
+      const dd=Math.hypot(PO.chase.x-s.x,PO.chase.z-s.z), k=clamp((dd-P.ring)/600,-1,1);
+      wantH=brg(s.x,s.z,PO.chase.x,PO.chase.z)+s.circ*PI/2*(1-k); wantV=P.chaseSpeed;
+    }else if(PO.back){
+      const nk=st.marks.find(q=>q.kind==='narrows'), dir=nk.x2>nk.x?1:-1; let last=null;
+      for(const c of st.ships) if(c.convoy&&c.kind==='merchant'&&!c.out&&(!last||(c.x-last.x)*dir<0)) last=c;
+      const tx=last?last.x-dir*P.rejoin:PO.x, d=Math.hypot(tx-s.x,PO.z-s.z);
+      if(d<250) PO.left=true; else{ wantH=brg(s.x,s.z,tx,PO.z); wantV=P.chaseSpeed; }
+    }else if(over) PO.left=true;
+    else{ const d=Math.hypot(PO.x-s.x,PO.z-s.z); if(d>=P.r){ wantH=brg(s.x,s.z,PO.x,PO.z); wantV=clamp(d*0.03,1,V.mrcv.speed); } }
+    if(s.hp<V.mrcv.hp) wantV=Math.min(wantV,V.mrcv.hurt);
+    s.h=turnTo(s.h,wantH,V.mrcv.turn*dt); s.speed+=(wantV-s.speed)*(1-Math.exp(-dt*0.2));
+  }
   function raiderLaunch(s){
     const R=V.raider, T=nearestConvoy(s.x,s.z,R.reach);
     s.lT=1;      // nothing in reach, or no room in the air for the whole launch: it looks again in a second
@@ -3277,7 +3340,7 @@ function createSim(opts){
     if(!T||(st.air?st.air.length:0)+(msl?1:R.wave)>R.cap) return;
     const jam=st.ships.some(q=>q.kind==='mrcv'&&q.convoy&&!q.out&&Math.hypot(q.x-s.x,q.z-s.z)<R.jamR);
     for(let i=0;i<(msl?1:R.wave);i++) addAir(msl?'amsl':'drone',s.x+rr5(-60,60),s.z+rr5(-60,60),T.id,s.id);
-    s.n++; s.lT=rr5(R.gap[0],R.gap[1])*(jam?R.jamK:1);
+    s.n++; s.lT=rr5(R.gap[0],R.gap[1])*(jam?R.jamK:1); st.raidT=st.t;      // the raid in progress runs from the first launch (see engaged)
     // an escort in sight of the launch reports it as an area, never the ship: the centre is off the raider by up to `off`
     const A=R.area; let seen=false; for(const e of escorts()) if(Math.hypot(e.x-s.x,e.z-s.z)<A.see) seen=true;
     const a=rr5(0,TAU), o=rr5(A.lo,1)*A.off, mk={x:s.x+Math.cos(a)*o,z:s.z-Math.sin(a)*o,r:A.r,t:st.t,life:A.life};
@@ -3374,7 +3437,7 @@ function createSim(opts){
   }
   function dronePing(d){
     const DR=V.drone, p=st.player, tr=sinkOf(d), dd=Math.hypot(p.x-d.x,p.z-d.z);
-    d.pingT=rr(DR.ping[0],DR.ping[1]);
+    const mo=shipById(d.ship); d.pingT=rr(DR.ping[0],DR.ping[1])*(mo&&engaged(mo)?V.post.engaged:1);
     emit('ping',fromFriend({src:'drone',id:d.id,x:d.x,z:d.z,d:dd},d)); heardPing('drone',d.x,d.z,dd);
     eachSub(unitSide(d),q=>{ const dq=Math.hypot(q.x-d.x,q.z-d.z), Ra=V.sonar.active*DR.reach*(q.below?V.layer.active:1)*D.det;
       if(dq<Ra&&rng()<0.85*(1-dq*dq/(Ra*Ra))*(1-0.5*clamp((q.depth-30)/120,0,1))) activeFix(tr,tr===st.enemy,d.x,d.z,q); });
@@ -3511,7 +3574,7 @@ function createSim(opts){
       case 'deck':
         if(s) onDeck(h,s); h.alt=H.deckY; h.spin=0; h.task='';
         if(h.rearm>0) h.rearm-=dt;
-        else if((tr.base>=1||screens(h))&&s&&!s.out){ h.phase='spinup'; h.pt=0; emit('heloLaunch',fromFriend({id:h.id},h)); }
+        else if((tr.base>=1||screens(h))&&s&&!s.out&&!engaged(s)){ h.phase='spinup'; h.pt=0; emit('heloLaunch',fromFriend({id:h.id},h)); }
         break;
       case 'spinup': if(s) onDeck(h,s); h.spin=Math.min(1,h.pt/3); if(h.pt>=3.2){ h.phase='lift'; h.pt=0; } break;
       case 'lift': if(s) onDeck(h,s); h.spin=1; h.alt=H.deckY+10*ease(h.pt/3); if(h.pt>=3) nextTask(h,tr); break;
@@ -6853,6 +6916,11 @@ function drawMap(){
       label(m.label,pos[0][0],pos[0][1],'rgb('+c+')','center',3,true,pos); }
     else if(m.kind==='exit'){ const r=Math.max(8,m.r*k); g.fillStyle='rgba(127,224,176,0.14)'; g.strokeStyle='rgba(127,224,176,0.85)'; g.lineWidth=1.5; g.setLineDash([6,5]); g.beginPath(); g.arc(x,y,r,0,TAU); g.fill(); g.stroke(); g.setLineDash([]); label(m.label,x,y,'#7fe0b0','center',6); }
     else if(m.kind==='waypoint'){ const r=Math.max(7,m.r*k); g.strokeStyle=col; g.lineWidth=1.5; g.setLineDash([4,4]); g.beginPath(); g.arc(x,y,r,0,TAU); g.stroke(); g.setLineDash([]); label(m.label+(m.done?' (passed)':''),x,y-r-9,col,'center',6); }
+    else if(m.kind==='narrows'){ const x2=X(m.x2), y2=Y(m.z2), ux=x2-x, uy=y2-y, L=Math.hypot(ux,uy)||1, w=m.r*k, nx=-uy/L*w, ny=ux/L*w;      // a band as wide as the narrows, along the route
+      g.fillStyle='rgba(230,240,238,0.07)'; g.strokeStyle='rgba(230,240,238,0.5)'; g.lineWidth=1.5; g.setLineDash([3,6]);
+      g.beginPath(); g.moveTo(x+nx,y+ny); g.lineTo(x2+nx,y2+ny); g.lineTo(x2-nx,y2-ny); g.lineTo(x-nx,y-ny); g.closePath(); g.fill(); g.stroke(); g.setLineDash([]);
+      label(m.label,(x+x2)/2+nx,(y+y2)/2+ny-9,'rgb(230,240,238)','center',3,true); }
+    else if(m.kind==='post'){ const r=Math.max(8,m.r*k); g.strokeStyle='rgba('+C_FRIEND_RGB+',0.85)'; g.lineWidth=1.5; g.setLineDash([5,4]); g.beginPath(); g.arc(x,y,r,0,TAU); g.stroke(); g.setLineDash([]); label(m.label,x,y-r-9,'rgb('+C_FRIEND_RGB+')','center',6); }
     else{ g.strokeStyle=col; g.lineWidth=1.5; g.strokeRect(x-5,y-5,10,10); keep(x,y,7); label(m.label+(m.done?' (hit)':''),x,y+15,col,'center',6); }
   }
   // the friendly side's pictures: a soft blue circle at each, as wide as the place they are unsure of. It is all the captain is shown of what the convoy suspects.
@@ -7110,7 +7178,7 @@ const COACH={
 const OPENING={firstblood:'The frigate is somewhere to the north. Close in quietly and listen.',gate:'The exit zone is to the north, past the line the frigate patrols. Open the map to plan the crossing.',
   hunted:'They have you. Dive below the layer, turn away and open the range.',strait:'The high-value ship is coming down its route. Open the map, then close in below the layer.',patrol:'A frigate is on its way to your position. Listen for it.'};
 const OPENING_TABLE={gate:'The exit zone is to the north, past the line the frigate patrols. Both are marked on the plot.',strait:'The high-value ship is coming down the route marked on the plot. Close in below the layer.'};   // on the tabletop the map is already open
-// the Convoy's intelligence report: the flank of the route the escort frigate holds
+// the Convoy's intelligence report: the side of the route whose post the escort frigate holds
 const flankOf=st=>{ const m=st.marks.find(k=>k.kind==='route'); return m&&m.esc<0?'north':'south'; };
 const shipName=kind=>kind==='hulk'?'hulk':kind==='mrcv'?'Victory-class combat vessel':kind==='cargo'?'high-value ship':kind==='merchant'?'merchant ship':kind==='fishing'?'fishing boat':kind==='submarine'?'submarine':kind==='raider'?'raider':'frigate';
 // a ship as the captain knows it: by its class once sonar or the periscope has classified it, otherwise only as a ship
@@ -7330,7 +7398,7 @@ function start(seed,mission){
   G.started=true; if(isMission(mission)) setMission(mission);
   newGame(seed||freshSeed()); G.running=true; setPaused(false); cam.az=0.38; cam.el=0.2; cam.elGoal=null;
   $('title').hidden=true; $('result').hidden=true; $('help').hidden=true; hudEl.hidden=false; retable();
-  const st=G.st; if(st.coach) say(COACH[st.coach.key](),1,12); else if(st.mission==='convoy') say('Intelligence report: the convoy\'s frigate holds its '+flankOf(st)+' flank, the combat vessel the other. The convoy is coming along the route marked on the plot. Find the Archer ahead of it.',0,12);
+  const st=G.st; if(st.coach) say(COACH[st.coach.key](),1,12); else if(st.mission==='convoy') say('Intelligence report: the convoy\'s frigate holds the '+flankOf(st)+' post at the narrows and the combat vessel the other. The convoy is coming along the route marked on the plot. Find the Archer waiting beyond the narrows, and a raider may be among the traffic.',0,12);
   else say((G.table&&OPENING_TABLE[st.mission])||OPENING[st.mission]||'',0,7);
 }
 function setPaused(on){ G.paused=!!on; $('pause').hidden=!G.paused; if(!on) G.helpPause=false; }
