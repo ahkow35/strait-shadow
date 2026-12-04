@@ -2580,6 +2580,25 @@ async function stagem2() {
     // Help has the two lines
     const help = await ev('document.getElementById("help").textContent');
     note(/The Convoy\./.test(help) && /Identify yourself\./.test(help), tag + ': Help has a line for the Convoy and one for identifying yourself');
+    // PR 2: the escorts hold posts at the narrows. The plot draws the narrows and both posts, the opening line names the post, the title lists the raider as the third star, and a restart leaves nothing of the last game on the plot
+    await ev('__G.start(7,"convoy"); __G.stepFrames(3); 1'); await frames(3);
+    const said2 = await ev('__G.said.slice(-3)');
+    note(said2.some(m => /holds the (north|south) post at the narrows/.test(m)), tag + ': the Convoy\'s opening line names the frigate\'s post at the narrows', said2);
+    const plot2 = await plotText('m08-convoy-narrows-and-posts-' + tag);
+    note(plot2.includes('The narrows') && plot2.includes('Frigate post') && plot2.includes('Combat vessel post'), tag + ': the plot names the narrows and both posts', plot2.filter(t => /narrows|post/i.test(t)));
+    await ev('document.querySelector("#mpick button[data-m=convoy]").click(); 1'); await frames(2);
+    const goals = await ev('document.getElementById("m-goals").textContent');
+    note(/The raider sunk by your boat/.test(goals) && !/No convoy ship damaged/.test(goals), tag + ': the title lists the raider sunk by your boat as the third star, and not the old third star', goals);
+    // the Archer put out of action by the boat's torpedo, in a won game: the end card shows the third star line as earned
+    const endL = await ev('(function(){ const G=__G; G.start(7,"convoy"); G.stepFrames(3); const st=G.sim.state, r=st.ships.find(s=>s.kind==="raider"); r.out=true; r.outT=st.t; G.sim.api.end("win","test"); G.stepFrames(3); return Array.from(document.querySelectorAll("#r-lines li")).map(l=>l.className+":"+l.textContent); })()'); await frames(4);
+    note(endL.some(l => /^ok:The raider sunk by your boat$/.test(l)), tag + ': when the boat has sunk the raider the end card gives the third star line as earned', endL);
+    // a restart: launch areas drawn in the last game are gone, and the narrows and posts are drawn afresh
+    await ev('(function(){ const G=__G; G.start(7,"convoy"); G.stepFrames(3); const st=G.sim.state, p=st.player; st.airMarks.push({x:p.x+1500,z:p.z,r:1200,t:st.t,life:600}); })(); 1'); await frames(3);
+    const before = await plotText('m09a-convoy-with-a-launch-area-' + tag);
+    await ev('__G.start(7,"convoy"); __G.stepFrames(3); 1'); await frames(3);
+    const left = await ev('__G.sim.state.airMarks.length');
+    const after = await plotText('m09-convoy-restart-' + tag);
+    note(before.includes('launch area') && left === 0 && !after.includes('launch area') && after.includes('The narrows') && after.includes('Frigate post'), tag + ': after a restart the plot shows no launch area from the last game, and the narrows and posts are drawn afresh', { before: before.filter(t => /launch|narrows|post/i.test(t)), left, after: after.filter(t => /launch|narrows|post/i.test(t)) });
   }
 }
 
