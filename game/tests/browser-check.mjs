@@ -708,6 +708,12 @@ async function perf() {
     console.log('     ' + name + ' the raid (14 in the air at the start), game running: ' + JSON.stringify(rd) + ' ' + JSON.stringify(rdN) + ' ' + JSON.stringify(await ev('__G.drawn')));
     note(rd.fps >= 30 && rdN.fx.things >= 4 && rdN.fx.tracers > 0 && rdN.fx.lasers > 0 && !rdN.over, name + ': the raid, with drones and missiles still in the air and the gun and the laser drawn firing, game running, draws at 30 frames a second or better (' + rdN.fx.things + ' in the air, ' + rdN.fx.tracers + ' tracers, ' + rdN.fx.lasers + ' laser beams)', rd);
     await ev('__G.eyeSet(0); 1');
+    // the Convoy rework, PR 2: a real Convoy raid (no test setup), run on until at least six things are in the air, seen from beside the frigate, the game running
+    await ev('__G.start(7,"convoy"); (function(){ const G=__G, st=G.sim.state; for(let n=0;n<30*900&&!st.over&&!((st.air||[]).length>=6);n+=30) G.stepFrames(30); const near=()=>(st.air||[]).length>=4&&st.air.some(d=>st.ships.some(s=>s.convoy&&!s.out&&(s.kind==="frigate"||s.kind==="mrcv")&&Math.hypot(d.x-s.x,d.z-s.z)<2000)); for(let n=0;n<30*240&&!st.over&&!near();n+=10) G.stepFrames(10); const f=st.ships.find(s=>s.kind==="frigate"); G.eyeSet(2,f.id); G.eye.az=2.3; G.eye.el=0.2; G.eye.r=520; })(); 1');
+    const cr = await fpsLive(5), crN = await ev('({air:(__G.sim.state.air||[]).length,fx:__G.airFx,over:__G.sim.state.over,t:+__G.sim.state.t.toFixed(1)})');
+    console.log('     ' + name + ' a real Convoy raid, game running: ' + JSON.stringify(cr) + ' ' + JSON.stringify(crN));
+    note(cr.fps >= 30 && crN.air >= 4 && crN.fx.tracers > 0 && !crN.over, name + ': a real Convoy raid, with at least four drones or missiles in the air and the escorts at work, game running, draws at 30 frames a second or better', { cr, crN });
+    await ev('__G.eyeSet(0); 1');
   }
   // the phone tabletop: the plot drawn every frame with the small 3D window on, at one and at two device pixels per CSS pixel (the game never draws finer than two)
   for (const [w, h, dsf] of [[844, 390, 1], [932, 430, 1], [844, 390, 2], [932, 430, 2]]) {
@@ -2558,7 +2564,7 @@ async function stagem2() {
         + ' G.input.depthCmd=9; G.input.throttle=0; G.input.mast=true; let k=null; for(let i=0;i<30*60&&!k;i++){ p.x=s.x+700; p.z=s.z; p.depth=9; p.speed=0; p.h=Math.atan2(-(s.z-p.z),s.x-p.x); G.stepFrames(1); k=st.tracks.find(q=>q.id===s.id&&q.mark&&q.fr>0); }'
         + ' G.setScope(true); for(let i=0;i<60;i++){ p.x=s.x+700; p.z=s.z; p.depth=9; p.speed=0; G.stepFrames(1); } return {fr:k&&Math.round(k.fr),friend:k&&k.friend,scope:G.game.scope,mastT:+p.mastT.toFixed(1)}; })()'); await frames(5); o.line = await ev('document.getElementById("s-tgt").textContent'); return o; };
     // the words drawn on the plot are read off the canvas as they are drawn
-    const plotText = async nm => { await ev('(function(){ window.__txt=[]; const f=CanvasRenderingContext2D.prototype.fillText; if(!f.__rec){ const g=function(t){ window.__txt.push(String(t)); return f.apply(this,arguments); }; g.__rec=1; CanvasRenderingContext2D.prototype.fillText=g; } __G.setScope(false); __G.setMap(true); })(); 1'); await frames(6); const t = await ev('window.__txt.slice()'); await shot(nm); await ev('__G.setMap(false); 1'); return t; };
+    const plotText = async (nm, span) => { await ev('(function(){ window.__txt=[]; const f=CanvasRenderingContext2D.prototype.fillText; if(!f.__rec){ const g=function(t){ window.__txt.push(String(t)); return f.apply(this,arguments); }; g.__rec=1; CanvasRenderingContext2D.prototype.fillText=g; } __G.setScope(false); __G.setMap(true); ' + (span ? '__G.map.span=' + span + '; ' : '') + '})(); 1'); await frames(6); const t = await ev('window.__txt.slice()'); await shot(nm); await ev('__G.setMap(false); 1'); return t; };
     const fbL = await scopeLine('firstblood', 'frigate'); await shot('m05-first-blood-frigate-in-the-periscope-' + tag); fbL.plot = (await plotText('m05b-first-blood-plot-' + tag)).filter(t => /rigate|riendly/.test(t));
     const cvL = await scopeLine('convoy', 'merchant'); await shot('m06-convoy-merchant-in-the-periscope-' + tag); cvL.plot = (await plotText('m06b-convoy-plot-' + tag)).filter(t => /erchant|riendly/.test(t));
     note(fbL.scope && fbL.fr > 0 && !fbL.friend && /^Frigate · range [1-9]\d+ m$/.test(fbL.line) && !/friend/i.test(fbL.line) && fbL.plot.some(t => /^Frigate/.test(t)) && !fbL.plot.some(t => /friendly/.test(t)), tag + ': in First Blood a frigate fixed through the periscope is not friendly, in the periscope line or on the plot, and shows its range', fbL);
@@ -2584,21 +2590,34 @@ async function stagem2() {
     await ev('__G.start(7,"convoy"); __G.stepFrames(3); 1'); await frames(3);
     const said2 = await ev('__G.said.slice(-3)');
     note(said2.some(m => /holds the (north|south) post at the narrows/.test(m)), tag + ': the Convoy\'s opening line names the frigate\'s post at the narrows', said2);
-    const plot2 = await plotText('m08-convoy-narrows-and-posts-' + tag);
+    const plot2 = await plotText('m08-convoy-narrows-and-posts-' + tag, 14000);
     note(plot2.includes('The narrows') && plot2.includes('Frigate post') && plot2.includes('Combat vessel post'), tag + ': the plot names the narrows and both posts', plot2.filter(t => /narrows|post/i.test(t)));
     await ev('document.querySelector("#mpick button[data-m=convoy]").click(); 1'); await frames(2);
     const goals = await ev('document.getElementById("m-goals").textContent');
     note(/The raider sunk by your boat/.test(goals) && !/No convoy ship damaged/.test(goals), tag + ': the title lists the raider sunk by your boat as the third star, and not the old third star', goals);
     // the Archer put out of action by the boat's torpedo, in a won game: the end card shows the third star line as earned
-    const endL = await ev('(function(){ const G=__G; G.start(7,"convoy"); G.stepFrames(3); const st=G.sim.state, r=st.ships.find(s=>s.kind==="raider"); r.out=true; r.outT=st.t; G.sim.api.end("win","test"); G.stepFrames(3); return Array.from(document.querySelectorAll("#r-lines li")).map(l=>l.className+":"+l.textContent); })()'); await frames(4);
+    const endL = await ev('(function(){ const G=__G; G.start(7,"convoy"); G.stepFrames(3); const st=G.sim.state, r=st.ships.find(s=>s.kind==="raider"); r.out=true; r.outT=st.t; G.sim.api.end("win","test"); G.stepFrames(3); G.effects.showResult(); return Array.from(document.querySelectorAll("#r-lines li")).map(l=>l.className+":"+l.textContent); })()'); await frames(4);
     note(endL.some(l => /^ok:The raider sunk by your boat$/.test(l)), tag + ': when the boat has sunk the raider the end card gives the third star line as earned', endL);
     // a restart: launch areas drawn in the last game are gone, and the narrows and posts are drawn afresh
-    await ev('(function(){ const G=__G; G.start(7,"convoy"); G.stepFrames(3); const st=G.sim.state, p=st.player; st.airMarks.push({x:p.x+1500,z:p.z,r:1200,t:st.t,life:600}); })(); 1'); await frames(3);
-    const before = await plotText('m09a-convoy-with-a-launch-area-' + tag);
+    await ev('(function(){ const G=__G; G.start(7,"convoy"); G.stepFrames(3); const st=G.sim.state, p=st.player; (st.airMarks=st.airMarks||[]).push({x:p.x+1500,z:p.z,r:1200,t:st.t,life:600}); })(); 1'); await frames(3);
+    const before = await plotText('m09a-convoy-with-a-launch-area-' + tag, 14000);
     await ev('__G.start(7,"convoy"); __G.stepFrames(3); 1'); await frames(3);
-    const left = await ev('__G.sim.state.airMarks.length');
-    const after = await plotText('m09-convoy-restart-' + tag);
+    const left = await ev('(__G.sim.state.airMarks||[]).length');
+    const after = await plotText('m09-convoy-restart-' + tag, 14000);
     note(before.includes('launch area') && left === 0 && !after.includes('launch area') && after.includes('The narrows') && after.includes('Frigate post'), tag + ': after a restart the plot shows no launch area from the last game, and the narrows and posts are drawn afresh', { before: before.filter(t => /launch|narrows|post/i.test(t)), left, after: after.filter(t => /launch|narrows|post/i.test(t)) });
+    // the stale screen (left NOT RUN in PR 1): the raider selected while it is still a merchant to the captain, with its Solution card open, then revealed by a close periscope look.
+    // The selection, the card and the contact list must all follow it to the raider, with no merchant entry for it left behind.
+    const stale = await ev('(function(){ const G=__G; G.start(7,"convoy"); G.stepFrames(3); const st=G.sim.state, p=st.player, r=st.ships.find(s=>s.kind==="raider"), put=d=>{ p.x=r.x-d; p.z=r.z; p.depth=9; p.speed=0; p.h=0; };'
+      + ' G.input.depthCmd=9; G.input.throttle=0; G.input.mast=true; for(let i=0;i<30*40;i++){ put(3000); G.stepFrames(1); }'
+      + ' const k0=st.tracks.find(q=>q.id===r.id); G.game.sel=r.id; G.setCard(true); G.stepFrames(3);'
+      + ' const before={cls:k0&&k0.cls,sel:G.game.sel,who:document.getElementById("fc-who").textContent,rev:r.rev};'
+      + ' for(let i=0;i<30*20&&!r.rev;i++){ put(1500); G.stepFrames(1); } G.stepFrames(3);'
+      + ' const k1=st.tracks.filter(q=>q.id===r.id);'
+      + ' return {before:before,after:{rev:r.rev,sel:G.game.sel,tracks:k1.length,cls:k1[0]&&k1[0].cls,contacts:st.contacts.filter(q=>q.id===r.id).map(c=>c.cls),who:document.getElementById("fc-who").textContent,card:G.fc.open,over:st.over}}; })()');
+    await frames(3); await shot('m10-convoy-raider-revealed-while-selected-' + tag);
+    const sa = stale.after;
+    note(!stale.before.rev && stale.before.cls !== 'raider' && stale.before.sel === sa.sel && sa.rev && sa.tracks === 1 && sa.cls === 'raider' && sa.contacts.every(c => c === 'raider') && !/merchant/i.test(sa.who) && !sa.over,
+      tag + ': a raider selected while still shown as a merchant, then revealed, stays selected and is shown as the raider on the card and in the contacts, with no merchant entry left for it', stale);
   }
 }
 
