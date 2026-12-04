@@ -2485,13 +2485,13 @@ async function stagel() {
     const eye = async (id, az, el, r) => { await ev('(function(){ const G=__G; G.eyeSet(2,' + id + '); G.eye.az=' + az + '; G.eye.el=' + el + '; G.eye.r=' + r + '; G.effects.say("",2,0.02); G.stepFrames(2); })(); 1'); await frames(8); await sleep(300); };
     // the whole ship, from the beam: the long hull, the flight deck aft and the mast with its four panels
     await eye(mid, 1.2, 0.16, 330);
-    const far = await ev('(function(){ const t=__G.tops("mrcv"), f=__G.tops("frigate"); return {lod:__G.lod.filter(q=>!q.sub),drones:__G.drones,drawn:__G.drawn3,tops:t,frigate:f,table:StraitSim.V.tops.mrcv,low:+(StraitSim.V.helo.deckY+2.6).toFixed(2),shade:__G.shade.kinds}; })()');
+    const far = await ev('(function(){ const t=__G.tops("mrcv"), f=__G.tops("frigate"); return {lod:__G.lod.filter(q=>!q.sub),drones:__G.drones,drawn:__G.drawn3,tops:t,frigate:f,table:StraitSim.V.tops.mrcv,low:+(StraitSim.V.helo.deckY+2.6).toFixed(2),fly:+(StraitSim.V.helo.deckY+10).toFixed(2),shade:__G.shade.kinds}; })()');
     await shot('l01-mrcv-with-its-drones-' + tag);
     const mv = far.lod.find(q => q.kind === 'mrcv');
     note(!!mv && far.lod.filter(q => q.kind === 'frigate').length === 0 && far.lod.filter(q => q.kind === 'mrcv').length === 1, tag + ': the MRCV is drawn with its own model and no frigate is drawn in its place', far.lod);
     note(far.tops.x1 - far.tops.x0 > 140 && far.tops.x1 - far.tops.x0 < 160 && far.tops.x1 - far.tops.x0 > far.frigate.x1 - far.frigate.x0 + 20 && far.tops.top > far.frigate.top - 10 && !!far.shade.mrcv && far.shade.mrcv.cell > 0 && far.shade.mrcv.side >= 512,
       tag + ': the MRCV model is its own shape (about 150 m long, longer than the frigate), with its own shade map and weathering picture', { mrcv: far.tops, frigate: far.frigate });
-    note(far.tops.top <= far.table.top && far.tops.hw <= far.table.hw + 0.3 && far.tops.out < far.low, tag + ': no part of the MRCV model stands higher or wider than the sim says, and nothing outside the sim\'s box reaches rotor height (' + far.low + ' m)', { top: far.tops.top, table: far.table, out: far.tops.out, outAt: far.tops.outAt });
+    note(far.tops.top <= far.table.top && far.tops.hw <= far.table.hw + 0.3 && far.tops.out < far.fly, tag + ': no part of the MRCV model stands higher or wider than the sim says, and nothing outside the sim\'s box reaches the lowest height a helicopter flies at (' + far.fly + ' m): the MRCV carries no helicopter, so its flight deck need not stay under a landed rotor (' + far.low + ' m)', { top: far.tops.top, table: far.table, out: far.tops.out, outAt: far.tops.outAt });
     const sd = far.drones.filter(d => d.kind === 'sdrone'), ad = far.drones.filter(d => d.kind === 'adrone');
     note(sd.length === 3 && ad.length === 2 && far.drawn.drones === 5 && far.drones.every(d => d.shown) && !far.drones.some(d => d.kind === 'frigate' || d.kind === 'mrcv'), tag + ': the three surface drones and two air drones are drawn, each as itself', far.drones);
     // the close-up: the stern and the flight deck, then the superstructure and the mast, in the detailed model
