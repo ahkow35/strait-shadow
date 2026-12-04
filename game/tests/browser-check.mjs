@@ -2628,7 +2628,8 @@ async function stager() {
     // a raid set up by hand: six drones and two missiles come in on the convoy; the escorts' gun, laser and defence missiles act
     await ev('__G.eyeSet(0); __G.start(7,"duel"); __raid({m:[250,-650],f:[200,-300],r:[-80,-450],rd:[7000,0],drones:6,msl:2,far:true}); 1');
     const before = await ev('({air:__G.sim.state.air.length,seen:__G.sim.state.air.filter(d=>d.shown).length,fx:__G.airFx})');
-    await ev('__G.setMap(true); __G.map.span=14000; __G.stepFrames(2); 1');      // the span after opening: opening the plot sets its own span await frames(5);
+    // the span is set after opening, because opening the plot sets its own span
+    await ev('__G.setMap(true); __G.map.span=14000; __G.stepFrames(2); 1'); await frames(5);
     const mapBefore = await ev('__G.map.j.slice(5)');
     await shot('raider-04-plot-before-a-report-' + tag);
     note(before.air === 8 && before.seen === 0 && mapBefore[1] === 0 && mapBefore[0] === 0, tag + ': before an escort reports them, the plot shows no drone and no missile (8 in the air, ' + before.seen + ' reported, ' + mapBefore[1] + ' on the plot)', { before, mapBefore });
