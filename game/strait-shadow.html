@@ -1302,7 +1302,7 @@ const MISSIONS={
       // both face back along the route, toward the convoy coming up to them (so the combat vessel's drones, which hold a line ahead of it, cover the approach and not the water where the Archer waits)
       const mr=G.addShip({kind:'mrcv',convoy:true,x:mp.x,z:mp.z,h:h+PI,wp:goal(mp.z)}); mr.speed=0; G.addDrones(mr);
       // the frigate takes the close escort station beside the first merchant (fe) only once the narrows is passed
-      const fe={ship:first.id,ahead:-100,side:350-(-ms*dir)*1000,stay:true}, f=G.addShip({convoy:true,x:fp.x,z:fp.z,h:h+PI});
+      const fe={ship:first.id,ahead:-100,side:350-ms*dir*1000,stay:true}, f=G.addShip({convoy:true,x:fp.x,z:fp.z,h:h+PI});
       f.speed=0; G.addHelo(f,false);
       mr.post={x:mp.x,z:mp.z,left:false,chase:null,back:false}; f.post={x:fp.x,z:fp.z,left:false,then:fe};
       st.marks.push({kind:'post',x:fp.x,z:fp.z,r:P.r,label:'Frigate post',done:false},{kind:'post',x:mp.x,z:mp.z,r:P.r,label:'Combat vessel post',done:false});

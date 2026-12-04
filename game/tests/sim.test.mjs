@@ -2543,6 +2543,13 @@ if (want('convoy-rules')) {
     parts.push([wasOut && back > 0 && left > back, 'once the raider is out of action the MRCV stops its chase and comes back (back at ' + back.toFixed(0) + ' s, on its route behind the convoy at ' + left.toFixed(0) + ' s)']);
     const nr = world(5), ns = nr.st, nm = mrcvOf(ns); clearAway(nr); raiderOf(ns).lT = 1e9; go(nr, 30 * 20); const still = !nm.post.chase && !nm.post.left; for (const q of ns.ships) if (q.convoy && q.kind === 'merchant') { const { k, dir } = routeOf(ns); q.x = k.x2 + dir * 800; } go(nr, 30 * 120);
     parts.push([still && nm.post.left, 'with no launch the MRCV is still at its post (' + still + ') and leaves it for the convoy once the narrows is passed (' + nm.post.left + ')']); }
+  // 3b. once the narrows is passed the frigate takes the close escort station on its own flank (the side of its post, away from the MRCV), for both route directions
+  { const bad = [], dirs = new Set();
+    for (const seed of SEEDS40.slice(0, 10)) { const w = world(seed), st = w.st, f = frigOf(st), fp = postMark(st, 'Frigate post'), { k, dir } = routeOf(st); dirs.add(dir); clearAway(w); raiderOf(st).lT = 1e9;
+      for (const q of st.ships) if (q.convoy && q.kind === 'merchant') q.x = k.x + dir * (P2.at + P2.half + 500);
+      go(w, 30 * 300); const side = Math.sign(fp.z - k.z), ship = f.escort && st.ships.find(q => q.id === f.escort.ship), tz = ship ? ship.z + Math.cos(ship.h) * f.escort.side : NaN;
+      if (!f.post.left || !ship) bad.push(seed + ': not on close escort'); else if (Math.sign(tz - k.z) !== side || Math.sign(f.z - k.z) !== side) bad.push(seed + ': station ' + Math.round(tz - k.z) + ' m, frigate ' + Math.round(f.z - k.z) + ' m off the route, post side ' + side); }
+    parts.push([!bad.length && dirs.size === 2, 'after the narrows the frigate keeps to its own flank: its close escort station and its position 5 minutes later are on its post\'s side of the route, away from the MRCV (both route directions: ' + (dirs.size === 2) + '; ' + (bad.length ? bad.slice(0, 3).join('; ') : '10 seeds') + ')']); }
   // 4. nothing in the air turns an escort: over 12 games, in the steps with something in the air the frigate at its post (inside 300 m, no torpedo or missile about) keeps its heading exactly
   { let airSteps = 0, turned = 0;
     for (const seed of SEEDS40.slice(0, 12)) { let prev = null;
