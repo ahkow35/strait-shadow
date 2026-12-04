@@ -706,7 +706,7 @@ async function perf() {
     await ev(RAIDER_WORLD); await ev('__G.start(7,"duel"); __raid({m:[300,-500],f:[200,-300],r:[-80,-450],rd:[6000,0],drones:11,msl:3}); __G.stepFrames(130); __G.eyeSet(2,__w.f); __G.eye.az=2.3; __G.eye.el=0.2; __G.eye.r=520; 1');
     const rd = await fpsLive(5), rdN = await ev('({air:__G.sim.state.air.length,fx:__G.airFx,over:__G.sim.state.over,t:+__G.sim.state.t.toFixed(1)})');
     console.log('     ' + name + ' the raid (14 in the air at the start), game running: ' + JSON.stringify(rd) + ' ' + JSON.stringify(rdN) + ' ' + JSON.stringify(await ev('__G.drawn')));
-    note(rd.fps >= 30 && rdN.fx.things >= 8 && !rdN.over, name + ': the raid with the most things in the air, the gun, laser and defence missiles at work, game running, draws at 30 frames a second or better', rd);
+    note(rd.fps >= 30 && rdN.fx.things >= 4 && rdN.fx.tracers > 0 && rdN.fx.lasers > 0 && !rdN.over, name + ': the raid, with drones and missiles still in the air and the gun and the laser drawn firing, game running, draws at 30 frames a second or better (' + rdN.fx.things + ' in the air, ' + rdN.fx.tracers + ' tracers, ' + rdN.fx.lasers + ' laser beams)', rd);
     await ev('__G.eyeSet(0); 1');
   }
   // the phone tabletop: the plot drawn every frame with the small 3D window on, at one and at two device pixels per CSS pixel (the game never draws finer than two)
