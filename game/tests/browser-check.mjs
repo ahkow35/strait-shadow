@@ -702,7 +702,8 @@ async function perf() {
     note(cvy.fps >= 30 && cvyN.convoy >= 4 && !cvyN.over, name + ': the Convoy with its ships and drones on screen, game running, draws at 30 frames a second or better', cvy);
     await ev('__G.eyeSet(0); 1');
     // the raider's air raid (the Convoy rework, PR 1): the most the raider keeps in the air (14: drones and missiles) over the convoy, the escorts' gun, laser and defence missiles at work, the game running
-    await ev(RAIDER_WORLD); await ev('__G.start(7,"duel"); __raid({m:[300,-500],f:[200,-300],r:[-80,-450],rd:[6000,0],drones:11,msl:3}); __G.stepFrames(130); __G.eyeSet(2,__w.f);      /* past the escorts' reaction time, so the gun, laser and defence missiles fire while it is measured */ __G.eye.az=2.3; __G.eye.el=0.2; __G.eye.r=520; 1');
+    // stepped past the escorts' reaction time first, so the gun, laser and defence missiles fire while it is measured
+    await ev(RAIDER_WORLD); await ev('__G.start(7,"duel"); __raid({m:[300,-500],f:[200,-300],r:[-80,-450],rd:[6000,0],drones:11,msl:3}); __G.stepFrames(130); __G.eyeSet(2,__w.f); __G.eye.az=2.3; __G.eye.el=0.2; __G.eye.r=520; 1');
     const rd = await fpsLive(5), rdN = await ev('({air:__G.sim.state.air.length,fx:__G.airFx,over:__G.sim.state.over,t:+__G.sim.state.t.toFixed(1)})');
     console.log('     ' + name + ' the raid (14 in the air at the start), game running: ' + JSON.stringify(rd) + ' ' + JSON.stringify(rdN) + ' ' + JSON.stringify(await ev('__G.drawn')));
     note(rd.fps >= 30 && rdN.fx.things >= 8 && !rdN.over, name + ': the raid with the most things in the air, the gun, laser and defence missiles at work, game running, draws at 30 frames a second or better', rd);
