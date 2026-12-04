@@ -2,7 +2,7 @@
 
 Source: the approved design, `tasks/2026-12-03-convoy-narrows-design.md`. That document is the spec. This plan only orders the work and pins down the terms the tests must check. There is no VISION.md in this repo, so there is no fit check. The previous plan (stage 2, the Convoy, PRs #7 to #9) is done and stays in git history.
 
-claimed-by: convoy rework 2026-12-03
+PR 1: PR #14 (merged 2026-12-04). PR 2: PR #15 (draft)
 
 **Proposed mode:** one build now, as two pull requests in sequence, the second built after the first merges (not stacked), as in stage 2.
 - Each is built by a background builder on its own branch, checked by the main session, and opened as a draft PR.
@@ -48,30 +48,122 @@ No existing mission uses anything in this PR.
   - The Archer's torpedoes never hit the raider (they skip their own side).
   - `unchanged` passes, Convoy included.
 
-## PR 2: the Convoy rework (built after PR 1 merges)
+## PR 2: the Convoy rework (refined 2026-12-04, after PR 1 merged)
 
-- **Layout:**
-  - The narrows is a stretch of the planned route, marked on the plot with the two posts.
-  - The frigate holds one post, the MRCV the other, until the narrows is passed; then they follow the convoy as today's escorts do.
-  - The five merchants sail the route as today. Ordinary traffic and the raider sail beyond the narrows.
-  - The Archer waits just past the narrows, 1.5 to 2 km off the route on the MRCV's side.
-- **Holding a post, the order of what wins** (a new mode in the shared frigate movement, switched on only by a field the new Convoy sets, so Strait's escorts and every other mission are untouched):
-  1. dodge a torpedo;
-  2. otherwise hold the post: no chasing a contact beyond a set distance from it, and no turning bow-on to raider missiles or drones (bow-on stays only for the boat's missiles, as today).
-- **The chase:** at the raider's first launch the MRCV leaves its post and closes on the launch area. Once near, it jams the raider and shadows it until the raider is sunk or the narrows is passed; then it rejoins the convoy. It never sinks the raider.
-- **Escorts engaged:** while they are engaged, escorts search less for submarines (effect left to the builder, measured by a balance row).
-- **Win and loss:** as today, with two changes.
-  - "Convoy through" counts the five merchants only.
-  - The mission still ends the moment the Archer is out of action (the owner's call), subject to the existing last-torpedoes rule, which does not wait for anything in the air.
-- **Stars:** convoy through; no damage to the boat; the raider sunk by the boat before the mission ended.
-- **Text:**
-  - The intelligence report names which post each escort holds and warns of a raider disguised as a merchant beyond the narrows.
-  - The briefing says plainly that sinking the Archer ends the mission, so the raider must be sunk first to earn the third star.
-  - Help gains lines for the raider and the air raid. No weapon model names.
-- **Tests:**
-  - **The guard test is changed on purpose:** this PR removes Convoy from the `unchanged` comparison, since the mission is replaced. Check that the comparison still produces its required events (including an Archer afloat with a light torpedo running) from the other missions alone.
-  - The Convoy tests are rewritten for the new layout, keeping every property that still applies: the last-torpedoes cases, identify-yourself, friendly fire, the idle player losing, random players ending cleanly.
-  - A second scripted player goes for the raider first.
+PR 1 is merged, so this section is now written against what it actually built:
+- the raider already launches by itself;
+- an escort within sight already reports each launch as an area on the plot;
+- the escorts' gun, jamming, laser and defence-missile layers already work;
+- an MRCV within its jamming range already slows the raider's launches;
+- things in the air already never make a frigate turn bow-on, because bow-on only looks at the boat's own missiles.
+
+PR 2 puts these pieces into the Convoy and changes the escorts' movement, the stars, the text and the tests. **Built on its own branch from the new main, checked by the main session, and opened as a draft pull request. Nothing is published.**
+
+### Layout (all distances are starting values for the builder to tune against the balance rows)
+
+- **The route** stays as it is: 10 km, in a random direction east or west, at 12 knots, with the five merchants in two columns.
+- **The narrows** is the stretch of the route from about 3 km to 5 km along it. The plot shows it as a marked band across the route, labelled "The narrows", with the two posts as small marks. No land is drawn.
+- **The posts** are at the middle of the narrows (4 km along), about 1.2 km either side of the route. Which post is the frigate's and which the MRCV's is random, and the intelligence report names both.
+- **Escorts at the start:** each escort starts at its post, not beside the convoy, so the convoy sails toward its umbrella.
+- **The Archer** waits just past the narrows where it waits today: 7.4 to 8.4 km along the route and 1.7 to 1.9 km off it, on the MRCV's side. It creeps about there as today, with six torpedoes.
+- **The raider** sails toward the convoy on a lane 3 km off the route on the frigate's side, starting about 12.5 km along it (beyond the route's end), at its merchant speed. **Two ordinary merchants** sail lanes near it (8 to 13 km along, 2 to 4 km off, either side), so the player has to pick the right ship. Today's other traffic (a lane merchant well to the other side, a trawler) stays.
+- **Measured before the build (2026-12-04, 10 seeds, idle player, escorts pinned at their posts):**
+  - The first draft above (narrows at 4–6 km, Archer at 6.5–7.5 km, raider 8–12 km) failed. The raider launched at the frigate's post 16 s in, and the Archer fired on the MRCV at its post as early as 30 s.
+  - The layout as now written works:
+    - The first launch comes at 316 to 439 s, as the lead merchant reaches 2.3 to 3.1 km along, just before the narrows.
+    - The Archer's first torpedo comes at 687 s or later, always at a merchant.
+    - The boat starts 1.7 to 2.3 km from the nearer post. The balance rows show whether that is too close.
+  - These geometry changes keep every rule part 1 shipped: the raider still aims at the nearest convoy ship, and the Archer still listens for every convoy ship.
+- **Random numbers:** the raider and the new traffic use the raider's own random stream, added in PR 1, so nothing else in the mission's draw order shifts more than it must.
+
+### Holding a post
+
+This is a new mode in the shared frigate movement. It is switched on only by a post the new Convoy gives a ship, so Strait's escorts and every other mission run exactly the same code path as before.
+
+**What wins, in order:**
+1. dodging a torpedo it knows of (unchanged);
+2. bow-on to the boat's own missile (unchanged);
+3. an evasion still running (unchanged);
+4. holding the post:
+   - it steers back to the post and slows to a hold within it;
+   - it may go after a firm submarine contact, but only while the contact is within 2 km of the post, and it turns back once the contact is farther than that;
+   - things in the air never move it.
+
+**Leaving the post:** once the narrows is passed, the frigate takes up the close escort station it has today, beside the first convoy merchant still in action.
+
+### The MRCV's chase
+
+The MRCV keeps its own movement branch and gains a chase. It never learns which ship is the raider:
+- **From its post,** at the first launch area an escort reports, it leaves the post and heads for the newest launch area.
+- **Near the area,** it circles at about 1.5 km from the area's centre. The jamming from PR 1 works whenever the real raider is within the jamming range, whether or not the MRCV "knows" it.
+- **It rejoins** behind the convoy along the route, and holds its route there as today, once the raider is out of action or the narrows is passed, whichever comes first.
+- **It has no weapon that hurts the raider.**
+- **Its submarine-hunting drones** keep working from wherever it is.
+
+### Escorts engaged
+
+While an escort is engaged (the definition below), it searches less:
+- its active-sonar ping gap doubles;
+- a frigate's helicopter is not sent out on a new sortie, though one already flying carries on.
+
+These are the builder's starting values, and a balance row checks that the effect shows.
+
+### Win, loss and stars
+
+- **Lose:** any convoy ship sunk, escorts included (unchanged), or the time limit.
+- **Win:** the Archer out of action, or the convoy through.
+  - "Convoy through" now counts the convoy merchants still in action only, not the escorts.
+  - The last-torpedoes rule is unchanged and never waits for anything in the air.
+- **When the mission ends,** everything in the air stops with it, as PR 1 already does.
+- **Stars:**
+  1. convoy through, no ship sunk (a win);
+  2. no damage to the boat;
+  3. the raider sunk by the boat before the mission ended.
+- **Stars already earned are kept as they are,** with no change to saved data.
+
+### Text
+
+- **The intelligence report:** "The frigate holds the north post and the combat vessel the south post at the narrows. A raider disguised as a merchant may be among the traffic beyond them." (Wording to fit the page; north and south as today.)
+- **The briefing** is rewritten for posts at the narrows, the air raid and the raider. It says plainly that putting the Archer out of action ends the mission, so the raider must be sunk first to earn the third star.
+- **Help:**
+  - the Convoy line is updated for posts at the narrows;
+  - one new line for the raider and the air raid: it looks and sounds like a merchant, only a close periscope look shows what it is, the escorts shoot down what it sends, and it cannot hurt the boat.
+- **No weapon model names.**
+
+### Tests
+
+**The guard test, changed on purpose:**
+- Convoy is removed from the `unchanged` comparison, since the mission is replaced.
+- The comparison must still produce every event it requires (including an Archer afloat with a light torpedo running) from the other six missions alone. If one is now missing, the builder adds a test setup that produces it, rather than dropping the requirement.
+
+**The Convoy rules, rewritten for the new layout,** keeping every property that still applies:
+- the convoy is five merchants, the frigate and the MRCV, none neutral;
+- "threatened" is set as today;
+- the last-torpedoes cases;
+- identify-yourself;
+- friendly fire by torpedo and missile;
+- a convoy ship is shown as a friend only once classified;
+- the Archer's target picture follows the nearest convoy ship;
+- the torpedo-into-the-middle and loiterer rows, re-set for the new layout.
+
+**New rules:**
+- each escort starts at its post. Until the narrows is passed, the frigate is never more than 2.3 km from its post (2 km of chase plus margin) except while dodging a torpedo;
+- the MRCV leaves its post only after the first reported launch, and rejoins after the narrows is passed or the raider is out;
+- nothing in the air ever turns an escort bow-on;
+- convoy through with an escort still short of the end line is a win;
+- star 3 is given only when the boat sank the raider. A raider put out of action any other way does not count, and the test checks that nothing else can do it;
+- sinking the Archer ends the mission even with the raider afloat, and star 3 is then not given;
+- the narrows, both posts and the launch areas are drawn as marks, and the raider is never marked exactly before it is revealed.
+
+**Scripted players:**
+- today's sensible hunter, re-aimed at the Archer's new waiting place;
+- a second player that goes for the raider first: it closes on the launch area at periscope depth, looks within the reveal range, fires a torpedo at the revealed raider, then hunts the Archer.
+
+**Browser checks:**
+- the narrows, posts and launch areas drawn on the plot at 1280×800 and 390×844;
+- the end card shows the new third-star text;
+- the frame rate holds about 60 fps during a real Convoy raid (not a test setup), on desktop and phone;
+- **the stale-screen case left NOT RUN in PR 1:** select the raider while it still shows as a merchant, reveal it with a close periscope look, and check the selection, the contact list and the fire-control target all switch to the raider without a stale merchant entry left behind.
 
 ## Definitions (what the tests check)
 
@@ -111,7 +203,7 @@ Single player, one deterministic step at a time, so no two writers meet. The exi
 
 ## Testing and run time
 
-The full sim suite takes about 330 s; the new rows add more. The main session runs it in the background and reads the result when it ends. Browser checks run outside the sandbox, at 1280×800 and 390×844, with frame-rate measurement during a raid (60 fps target, drones in the air capped so the phone holds it).
+The full sim suite takes about 400 s since PR 1; the new rows add more. The main session runs it in the background and reads the result when it ends. Browser checks run outside the sandbox, at 1280×800 and 390×844, with frame-rate measurement during a raid (60 fps target, drones in the air capped so the phone holds it).
 
 ## Risk
 
