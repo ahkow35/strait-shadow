@@ -480,8 +480,12 @@ for (const id of want('missions') ? Object.keys(MISSIONS) : []) {
   parts.push([won40 >= PASS_MARK[id], 'scripted wins ' + pct(won40) + ' of 40 seeds (pass mark ' + pct(PASS_MARK[id]) + ')']);
   parts.push([six || loose, 'scripted wins ' + wins + '/5' + (fixed.result === 'win' ? '' : ' but loses seed 1') + (six ? '' : ' (' + (loose ? 'not counted in ' + M.name + '; ' : '') + [fixed].concat(tries).map((r, i) => r.result === 'win' ? '' : 'seed ' + [1].concat(SEEDS)[i] + ': ' + r.state.reason + ' at ' + Math.round(r.t) + ' s').filter(Boolean).join('; ') + ')')]);
   // 2. an idle player fails, on every one of those seeds; in Hunted, where waiting is the way to win, it must lose the boat
-  const lazy = [1].concat(SEEDS).map(s => run(id, s, idle));
-  parts.push([lazy.every(r => r.over && r.result === 'lose' && (id !== 'hunted' || r.lost)), 'idle fails' + (id === 'hunted' ? ' (the boat is lost)' : '')]);
+  // In the Convoy an idle boat survives about 1 game in 10 (the convoy gets through when the Archer misses), so six fixed seeds are not counted there:
+  // it is judged over 40 seeds no balance setting was fitted to (2000 on), and at most 15% may not be lost (Nyan's call, 2026-12-04)
+  const lazy = [1].concat(SEEDS).map(s => run(id, s, idle)), lazyOk = lazy.every(r => r.over && r.result === 'lose' && (id !== 'hunted' || r.lost));
+  if (id === 'convoy') { const kept = rate(40, i => run(id, 2000 + i, idle).result !== 'lose');
+    parts.push([kept <= 0.15, 'idle fails in ' + pct(1 - kept) + ' of 40 fresh seeds (at most 15% may not be lost; the six fixed seeds ' + (lazyOk ? 'all lost' : 'not all lost, not counted in Convoy') + ')']); }
+  else parts.push([lazyOk, 'idle fails' + (id === 'hunted' ? ' (the boat is lost)' : '')]);
   // 3. fuzz: 200 random players
   let ended = 0, nan = 0, threw = 0, rwins = 0, late = 0, rm = 0, rs = 0;
   for (let s = 1; s <= 200; s++) {
