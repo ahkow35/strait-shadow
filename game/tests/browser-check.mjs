@@ -23,9 +23,8 @@ import { spawn } from 'node:child_process';
 import { rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const GAME = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');   // the game folder, as a full path
-const SHOTS = GAME + '/shots', PROFILE = GAME + '/tmp/chrome-profile';
-// BC_HTTP / BC_DBG: other ports, for when another check is already using these
-const HTTP = +process.env.BC_HTTP || 8765, DBG = +process.env.BC_DBG || 9333, URL0 = 'http://127.0.0.1:' + HTTP + '/strait-shadow.html';
+// BC_HTTP / BC_DBG: other ports, for when another check is already using these; each debug port has its own browser profile
+const HTTP = +process.env.BC_HTTP || 8765, DBG = +process.env.BC_DBG || 9333, SHOTS = GAME + '/shots', PROFILE = GAME + '/tmp/chrome-profile' + (DBG === 9333 ? '' : '-' + DBG), URL0 = 'http://127.0.0.1:' + HTTP + '/strait-shadow.html';
 const only = process.argv[2] || 'all', want = name => only === 'all' || only.split(',').includes(name);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const kids = [];
@@ -703,7 +702,7 @@ async function perf() {
     note(cvy.fps >= 30 && cvyN.convoy >= 4 && !cvyN.over, name + ': the Convoy with its ships and drones on screen, game running, draws at 30 frames a second or better', cvy);
     await ev('__G.eyeSet(0); 1');
     // the raider's air raid (the Convoy rework, PR 1): the most the raider keeps in the air (14: drones and missiles) over the convoy, the escorts' gun, laser and defence missiles at work, the game running
-    await ev(RAIDER_WORLD); await ev('__G.start(7,"duel"); __raid({m:[300,-500],f:[200,-300],r:[-80,-450],rd:[6000,0],drones:11,msl:3}); __G.eyeSet(2,__w.f); __G.eye.az=2.3; __G.eye.el=0.2; __G.eye.r=520; 1');
+    await ev(RAIDER_WORLD); await ev('__G.start(7,"duel"); __raid({m:[300,-500],f:[200,-300],r:[-80,-450],rd:[6000,0],drones:11,msl:3}); __G.stepFrames(130); __G.eyeSet(2,__w.f);      /* past the escorts' reaction time, so the gun, laser and defence missiles fire while it is measured */ __G.eye.az=2.3; __G.eye.el=0.2; __G.eye.r=520; 1');
     const rd = await fpsLive(5), rdN = await ev('({air:__G.sim.state.air.length,fx:__G.airFx,over:__G.sim.state.over,t:+__G.sim.state.t.toFixed(1)})');
     console.log('     ' + name + ' the raid (14 in the air at the start), game running: ' + JSON.stringify(rd) + ' ' + JSON.stringify(rdN) + ' ' + JSON.stringify(await ev('__G.drawn')));
     note(rd.fps >= 30 && rdN.fx.things >= 8 && !rdN.over, name + ': the raid with the most things in the air, the gun, laser and defence missiles at work, game running, draws at 30 frames a second or better', rd);
@@ -2628,7 +2627,7 @@ async function stager() {
     // a raid set up by hand: six drones and two missiles come in on the convoy; the escorts' gun, laser and defence missiles act
     await ev('__G.eyeSet(0); __G.start(7,"duel"); __raid({m:[250,-650],f:[200,-300],r:[-80,-450],rd:[7000,0],drones:6,msl:2,far:true}); 1');
     const before = await ev('({air:__G.sim.state.air.length,seen:__G.sim.state.air.filter(d=>d.shown).length,fx:__G.airFx})');
-    await ev('__G.map.span=14000; __G.setMap(true); __G.stepFrames(2); 1'); await frames(5);
+    await ev('__G.setMap(true); __G.map.span=14000; __G.stepFrames(2); 1');      // the span after opening: opening the plot sets its own span await frames(5);
     const mapBefore = await ev('__G.map.j.slice(5)');
     await shot('raider-04-plot-before-a-report-' + tag);
     note(before.air === 8 && before.seen === 0 && mapBefore[1] === 0 && mapBefore[0] === 0, tag + ': before an escort reports them, the plot shows no drone and no missile (8 in the air, ' + before.seen + ' reported, ' + mapBefore[1] + ' on the plot)', { before, mapBefore });
@@ -2647,13 +2646,13 @@ async function stager() {
     const mid = await ev('({fx:__G.airFx,drawn:__G.drawn3.air,air:__G.sim.state.air.length,shown:__G.sim.state.air.length})');
     note(mid.fx.things === mid.air && mid.drawn >= mid.air, tag + ': every drone and missile still in the air is drawn (' + mid.fx.things + ' of ' + mid.air + ')', mid);
     // the plot at that moment: only what an escort has reported
-    const ev1 = await ev('(function(){ const G=__G, st=G.sim.state; G.map.span=6000; G.setMap(true); G.stepFrames(2); return {air:st.air.length,reported:st.air.filter(d=>d.shown).length,marks:(st.airMarks||[]).length}; })()'); await frames(5);
+    const ev1 = await ev('(function(){ const G=__G, st=G.sim.state; G.setMap(true); G.map.span=6000; G.stepFrames(2); return {air:st.air.length,reported:st.air.filter(d=>d.shown).length,marks:(st.airMarks||[]).length}; })()'); await frames(5);
     const mapNow = await ev('__G.map.j.slice(5)');
     await shot('raider-06-plot-with-reports-' + tag);
     note(ev1.reported > 0 && mapNow[1] > 0 && mapNow[1] <= ev1.reported, tag + ': once escorts report them the plot shows them (' + mapNow[1] + ' marks for ' + ev1.reported + ' reported things)', { ev1, mapNow });
     // the mission ends mid-raid: everything in the air stops being drawn, and the plot drops it
     await ev('__G.sim.api.end("win","test"); __G.stepFrames(3); __G.setMap(true); 1'); await frames(6);
-    const over = await ev('({fx:__G.airFx,j:__G.map.j.slice(5),mapOpen:__G.game.map,left:__G.sim.state.air.length})');      // on the desktop the end card closes the plot, so its last count is stale: the plot is then not on screen at all
+    const over = await ev('({fx:__G.airFx,j:__G.map.j.slice(5),mapOpen:__G.game.map||__G.table.on,left:__G.sim.state.air.length})');      // on the desktop the end card closes the plot, so its last count is stale: the plot is then not on screen at all
     note(over.left > 0 && over.fx.things === 0 && over.fx.tracers === 0 && over.fx.lasers === 0 && over.fx.shots === 0 && over.j[0] === 0 && (over.j[1] === 0 || !over.mapOpen), tag + ': after the mission ends nothing from the air list is drawn or on the plot (' + over.left + ' still in the list, 0 drawn)', over);
     await ev('__G.setMap(false); StraitSim.V.air.gun.drone=window.__gunDrone; 1');
   }

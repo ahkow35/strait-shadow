@@ -1976,7 +1976,9 @@ function createSim(opts){
         continue;
       }
       // the raised mast shows the boat every ship in sight, whatever state it is in
-      if(p.mast&&p.mastT>=1.5&&d<V.mast.see){ s.seenT=st.t+2.5; if(!s.sighted){ s.sighted=true; const se={ship:s.id,kind:shownKind(s),x:s.x,z:s.z}; if(s.convoy) se.fr=1; emit('sighted',se); } }
+      if(p.mast&&p.mastT>=1.5&&d<V.mast.see){ s.seenT=st.t+2.5;
+        if(s.like&&!s.rev&&d<V.raider.reveal){ s.rev=true; s.ident=1; s.known=true; emit('classified',{ship:s.id,kind:s.kind,by:'sight'}); }      // a raider seen this close is known for what it is at once, so the sighting below names it
+        if(!s.sighted){ s.sighted=true; const se={ship:s.id,kind:shownKind(s),x:s.x,z:s.z}; if(s.convoy) se.fr=1; emit('sighted',se); } }
       if(s.out||!hunts(s)) continue;
       hear(s,sinkOf(s));
     }
@@ -3315,6 +3317,7 @@ function createSim(opts){
       if(d.seen&&!d.shown&&Math.hypot(d.x-d.x0,d.z-d.z0)>=A.shown){ d.shown=true; emit('airSeen',{id:d.id,kind:d.kind,x:d.x,z:d.z,fr:1}); }
     }
     // the laser: each escort burns one drone at a time, the nearest it may engage, and keeps on it while it stays in reach
+    for(const d of L) if(d.laserBy&&!esc.some(e=>e.id===d.laserBy)){ d.laserBy=0; d.laserT=0; }      // its escort is out of action or gone: the drone is free for another
     for(const e of esc){
       let cur=null; for(const d of L) if(d.laserBy===e.id) cur=d;
       if(cur&&(cur.fall>0||Math.hypot(cur.x-e.x,cur.z-e.z)>A.laser.range)){ cur.laserBy=0; cur.laserT=0; cur=null; }
@@ -3346,7 +3349,7 @@ function createSim(opts){
       let near=null, nd=1e9;
       for(const d of L){ if(d.kind!=='amsl'||d.dead||!d.seen||st.t<d.at) continue; const r=Math.hypot(d.x-e.x,d.z-e.z); if(r>Q.sam.range||r<Q.sam.min||r>=nd) continue;
         let taken=false; if(st.airShots) for(const sh of st.airShots) if(sh.m===d.id) taken=true; if(!taken){ nd=r; near=d; } }
-      if(near){ if(!st.airShots) st.airShots=[]; e.sam--; e.busy=true; st.airShots.push({id:st.nextId++,ship:e.id,m:near.id,t:Q.sam.time,x:e.x,z:e.z}); emit('airSamFire',{ship:e.id,id:near.id,left:e.sam,fr:1}); }
+      if(near){ if(!st.airShots) st.airShots=[]; e.sam--; e.busy=true; st.airShots.push({id:st.nextId++,ship:e.id,m:near.id,t:Q.sam.time,x:e.x,z:e.z}); emit('airSamFire',{ship:e.id,id:near.id,left:e.sam,x:e.x,z:e.z,fr:1}); }
     }
     for(let k=L.length-1;k>=0;k--) if(L[k].dead) L.splice(k,1);
     if(st.airMarks) for(let k=st.airMarks.length-1;k>=0;k--) if(st.t-st.airMarks[k].t>st.airMarks[k].life) st.airMarks.splice(k,1);
@@ -5974,7 +5977,7 @@ function syncAir(dt,k,under,cx,cz){
         gi++; } }
     // the laser: a thin red beam from the escort's mast head to the drone it holds, the spot on the drone brightening as it burns through
     if(live&&d.laserBy&&li<LZ.length&&!tumble){ const s=st.ships.find(q=>q.id===d.laserBy);
-      if(s){ const gx=s.x+Math.cos(s.h)*s.hl*0.2-RS.ox, gz=s.z-Math.sin(s.h)*s.hl*0.2-RS.oz, q=li*6, f=clamp(d.laserT/A.laser.time,0,1);
+      if(s&&!s.out){ const gx=s.x+Math.cos(s.h)*s.hl*0.2-RS.ox, gz=s.z-Math.sin(s.h)*s.hl*0.2-RS.oz, q=li*6, f=clamp(d.laserT/A.laser.time,0,1);
         lzPos[q]=gx; lzPos[q+1]=waterY+18; lzPos[q+2]=gz; lzPos[q+3]=x; lzPos[q+4]=y; lzPos[q+5]=z;
         const sp=LZ[li]; sp.visible=!under; sp.position.set(x,y,z); sp.scale.setScalar(Math.max(4,camD*0.006)*(0.6+1.6*f)); sp.material.opacity=0.5+0.5*f; li++; } }
   }
@@ -7131,7 +7134,7 @@ function onEvent(e){
     case 'mBreach': { const m=st.missiles.find(q=>q.id===e.id); spentCapsule(e.x,e.z,m?m.h:0); for(let q=0;q<(REDUCED?14:34);q++) lsEmit(x+rnd(-4,4),waterY+rnd(0,8),z+rnd(-4,4),true); } MAP.datums.push({x:e.lx,z:e.lz,t:st.t}); sfxNoise(1.6,900,160,0.3,'launch'); splash(x,z,170,17,2.6); flash(e.x,e.z,2,16,0.5); say('Missile away. They will search where it broke the surface.'+(mQuiet?' Silent running is off.':''),1,5); mQuiet=false; break;
     case 'chaff': flash(e.x,e.z,CH_ALT,20,0.4); if(d<4000&&camera.position.y>=waterY) for(let j=0;j<14;j++){ const f=j/14; puff(lerp(e.sx,e.x,f)-RS.ox,waterY+lerp(12,CH_ALT,f),lerp(e.sz,e.z,f)-RS.oz,0.4,rnd(0.9,1.6)); }      // the rockets' short trail from the ship
       say('They fired decoys.',0,3); break;
-    case 'airLaunch': if(d<9000) sfxNoise(0.7,300,110,0.08*clamp(1-d/9000,0.1,1),'launch'); say('An escort reports a launch beyond the convoy: '+(e.msl?'a missile and ':'')+'attack drones in the air. The area is marked on the plot.',1,6); break;
+    case 'airLaunch': if(d<9000) sfxNoise(0.7,300,110,0.08*clamp(1-d/9000,0.1,1),'launch'); say('An escort reports a launch beyond the convoy: '+(e.msl?'a missile':'attack drones')+' in the air. The area is marked on the plot.',1,6); break;
     case 'airSeen': if(st.t-airSayT>25){ airSayT=st.t; say('An escort has '+(e.kind==='amsl'?'a missile':'attack drones')+' on its radar, inbound on the convoy.',1,5); } break;
     case 'airJam': if(d<4000) sfxTone(420,0.5,0.06*clamp(1-d/4000,0.1,1)); break;
     case 'airSamFire': if(d<4000) sfxNoise(0.9,700,220,0.12,'launch'); break;

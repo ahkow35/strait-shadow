@@ -2541,9 +2541,13 @@ if (want('raider')) {
   { const w = world(5, { lT: 1e9 }); keep(A, () => { A.gun.drone = 0; A.jam.p = 0; for (let i = 0; i < 8; i++) w.api.addAir('drone', 4000 + i * 60, -200 + i * 60, w.m1.id, 0); let worst = 0;
       w.run(30 * 60, () => { const c = {}; for (const d of w.st.air || []) if (d.laserBy) c[d.laserBy] = (c[d.laserBy] || 0) + 1; worst = Math.max(worst, ...Object.values(c), 0); });
       parts.push([worst === 1, 'the laser holds one drone at a time on each escort (the most at once: ' + worst + ')']); }); }
+  // an escort put out of action while its laser holds a drone lets go of it, and another escort may take it
+  { const w = world(5, { lT: 1e9 }); keep(A, () => { A.gun.drone = 0; A.jam.p = 0; A.laser.time = 1e9; const d = w.api.addAir('drone', 1500, 0, w.m1.id, 0); d.seen = true; d.at = 0;
+      let held = 0; w.run(30 * 10, () => { if (d.laserBy) { held = d.laserBy; return false; } }); const e = w.st.ships.find(q => q.id === held); if (e) e.out = true; w.run(3);
+      parts.push([!!e && d.laserBy !== held && !!d.laserBy && w.st.ships.find(q => q.id === d.laserBy && !q.out), 'an escort put out of action while its laser holds a drone lets go of it, and the other escort takes it (held by ' + (e && e.kind) + ', now ' + ((w.st.ships.find(q => q.id === d.laserBy) || {}).kind || 'nobody') + ')']); }); }
   // order: a drone that the gun and the laser could both take within the same second is credited to the gun (the first layer that succeeds ends it)
   { const w = world(5, { lT: 1e9 }); keep(A, () => { A.gun.drone = 1; A.jam.p = 1; A.laser.time = 0; for (let i = 0; i < 4; i++) w.api.addAir('drone', 1800 + i * 40, -50 + i * 60, w.m1.id, 0);
-      for (const d of w.st.air) { d.seen = true; d.at = 0; } w.st.t = 9.99; A.laser.time = 1; w.step(); w.run(60);
+      for (const d of w.st.air) { d.seen = true; d.at = 0; } w.st.t = 9.99; w.step(); w.run(60);
       const by = {}; for (const e of ofType(w, 'airDown')) by[e.by] = (by[e.by] || 0) + 1;
       parts.push([(by.gun || 0) === 4 && !by.laser && !ofType(w, 'airJam').length, 'with the gun, jamming and the laser all sure to work on the same drones, each is credited to the gun alone (' + JSON.stringify(by) + ', ' + ofType(w, 'airJam').length + ' jammed)']); }); }
   // 3. defence missiles only ever at a raider missile, from the frigate's own count; the boat's lists are never touched
@@ -2581,6 +2585,11 @@ if (want('raider')) {
     parts.push([listened.ident >= 1 && listened.cls === 'merchant' && !listened.rev && idAt > 0, 'listening for ten minutes from 3,000 m, the raider is classified (after ' + idAt.toFixed(0) + ' s) as a ' + listened.cls + ' and never as more (revealed: ' + listened.rev + ')']);
     parts.push([!far.rev && far.sighted && !/raider/.test(far.kinds) && far.cls === 'merchant', 'seen through the periscope from 3,500 m it is still only a merchant (sighted ' + far.sighted + ', revealed ' + far.rev + ', classes heard ' + far.cls + ')']);
     parts.push([r.rev && c3 && c3.cls === 'raider' && k3 && k3.cls === 'raider' && cl.length === 1, 'a look within ' + V.raider.reveal + ' m (here 1,500 m) reveals it: its contact and track are now a raider, announced once (' + cl.length + ')']);
+    // a first look from inside the reveal range: the sighting itself names the raider, never a merchant first
+    { const v = world(11, { lT: 1e9, raider: [0, 3000] }), q = v.rd, pp = v.p; q.speed = 0; q.wp = [];
+      for (let i = 0; i < 30 * 8; i++) { q.x = 0; q.z = 3000; pp.x = 1500; pp.z = 3000; pp.depth = V.periscope; pp.speed = 0; pp.h = Math.PI; v.step({ throttle: 0, depthCmd: V.periscope, mast: true }); }
+      const sg = ofType(v, 'sighted').filter(e => e.ship === q.id).map(e => e.kind);
+      parts.push([q.rev && sg.length === 1 && sg[0] === 'raider', 'a first look from 1,500 m reveals it before the sighting is announced, so the sighting names it a raider (' + sg.join() + ')']); }
     parts.push([leak === 0, 'before the look, no contact, track or event of the whole run (about ' + Math.round(w.ev.length) + ' events) says "raider" (' + leak + ' steps that did)']); }
   // 6. a hit on an unrevealed raider brings no neutral penalty: a torpedo, and one of the boat\'s missiles
   { const sim = createSim({ mission: 'firstblood', seed: 4 }), st = sim.state, p = st.player;
