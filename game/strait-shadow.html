@@ -906,9 +906,9 @@ const V={
   // The narrows: the stretch of the route from `at`-`half` to `at`+`half` metres along it, drawn on the plot as a band `wide` metres either side of the route. Each escort holds a post at the middle of it (`at`),
   // `side` metres off the route, the frigate on one side and the combat vessel on the other; a ship is "at its post" within `r` metres of it. A posted frigate goes after a firm submarine picture only while it is
   // within `chase` of the post, and is turned back at `leash` from it. The raider sails a lane `rdOff` metres off the route on the frigate's side, from about `rdAlong` metres along it, toward the convoy;
-  // `traffic` ordinary merchants sail lanes `lane` metres along the route and `laneOff` off it, either side. The Archer waits `wait` metres along the route and `waitOff` off it, on the combat vessel's side.
+  // `traffic` ordinary merchants sail lanes `lane` metres along the route and `laneOff` off it, either side, each starting at least `clear` metres from any ship that is not neutral. The Archer waits `wait` metres along the route and `waitOff` off it, on the combat vessel's side.
   // The combat vessel leaves its post for a launch area at `chaseSpeed` and circles it `ring` metres from the middle; it rejoins `rejoin` metres behind the last merchant. An engaged escort's ping gap grows `engaged` times over.
-  post:{at:4000,half:1000,wide:1800,side:1200,r:300,chase:2000,leash:2200,rdOff:3000,rdAlong:[12400,13200],rdOffJ:[2800,3200],traffic:2,lane:[8000,13000],laneOff:[2000,4000],wait:[7400,8400],waitOff:[1300,1500],chaseSpeed:8,ring:1500,rejoin:600,engaged:2},
+  post:{at:4000,half:1000,wide:1800,side:1200,r:300,chase:2000,leash:2200,rdOff:[1100,1500],rdAlong:[12400,13200],traffic:2,clear:1000,lane:[8000,13000],laneOff:[2000,4000],wait:[7400,8400],waitOff:[1700,1900],chaseSpeed:8,ring:1500,rejoin:600,engaged:2},
   strait:{clear:1800,away:360},
   patrol:{points:100,gap:240,gapMin:120,range:3300,restock:45,gone:150,max:3,lost:6500},
   // neutral traffic: hl and hb are the half length and half beam a torpedo has to find; fine is what a hit costs in Free Patrol
@@ -1314,7 +1314,7 @@ const MISSIONS={
       const a=G.addShip({kind:'submarine',x:aq.x,z:aq.z,h:brg(aq.x,aq.z,wp[0].x,wp[0].z),target:true,depth:Math.max(25,st.layer-rr(15,25)),wp:wp});
       a.tpic={base:0,level:0,x:0,z:0,err:0,age:0,fixAge:0,cues:0};      a.torps=C.torps;      // an ambush with six torpedoes (V.convoy.torps), not the duel's four
       // the raider sails toward the convoy on a lane off the route on the frigate's side, from beyond the route's end; its own random stream (the fifth) places it
-      const ra=G.rr5(P.rdAlong[0],P.rdAlong[1]), rq=at(ra,-ms*G.rr5(P.rdOffJ[0],P.rdOffJ[1]));
+      const ra=G.rr5(P.rdAlong[0],P.rdAlong[1]), rq=at(ra,-ms*G.rr5(P.rdOff[0],P.rdOff[1]));
       G.addShip({kind:'raider',x:rq.x,z:rq.z,h:h+PI,wp:[{x:rq.x-dir*30000,z:rq.z}]});
       for(let i=0;i<4;i++) st.bed.shoals.push({x:(i%2?1:-1)*rr(1300,2900),z:rr(-2300,-300),r:rr(180,320),h:rr(60,110)});
     },
@@ -1324,7 +1324,9 @@ const MISSIONS={
       lane(G,sd*rr(2000,4000),rr(1500,3500),PI/2,rr(2000,4000));
       trawl(G,-sd*rr(2500,4000),rr(1500,3000));
       for(let i=0;i<P.traffic;i++){
-        const a=G.rr5(P.lane[0],P.lane[1]), o=(G.rr5(0,1)<0.5?1:-1)*G.rr5(P.laneOff[0],P.laneOff[1]), x=mk.x+dir*a, z=mk.z+o;
+        let x, z, tries=0;      // drawn again while it would start within V.post.clear of the raider, the Archer or the escorts
+        do{ const a=G.rr5(P.lane[0],P.lane[1]), o=(G.rr5(0,1)<0.5?1:-1)*G.rr5(P.laneOff[0],P.laneOff[1]); x=mk.x+dir*a; z=mk.z+o; }
+        while(++tries<20&&G.st.ships.some(q=>!q.neutral&&Math.hypot(q.x-x,q.z-z)<P.clear));
         G.addNeutral('merchant',x,z,[{x:x-dir*30000,z:z}]);
       }
     },
