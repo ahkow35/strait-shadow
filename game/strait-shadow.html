@@ -889,6 +889,16 @@ const V={
   // (staggered: the first ping of slot n comes `first[n]` of the shortest interval in). Air drones fly round the mother ship at `hold` metres; threatened, they sweep out and in between the two `sweep`
   // radii, going round at `spin` and out and in at `swing` (rad/s), at most `air` m/s; sight: how far they see a mast or a surfaced boat; alt: how high (metres).
   drone:{reach:0.9,ahead:3000,line:1800,fanAhead:3500,fan:3000,gap:1500,speed:7,turn:0.4,ping:[60,90],first:[0.4,0.7,1],hold:1200,sweep:[1500,5000],spin:0.004,swing:0.0105,air:25,sight:1500,alt:80},
+  // The raider (a merchant ship that is a warship in disguise), its attack drones and missiles, and the escorts' defence against them. Every figure is a game value chosen for play.
+  // The raider: hp 1 (one torpedo or one of the boat's missiles puts it out of action); it sails and sounds like a merchant. A periscope look within `reveal` metres shows what it is.
+  // It sends something at the nearest convoy ship within `reach`, a wave of `wave` drones every `gap` seconds (a missile instead on every `msl`th launch), and no more than `cap` things in the air at once.
+  // An MRCV (a friend) within `jamR` stretches its launch gap `jamK` times over. A launch is reported by an escort within `area.see` of it as an area `area.r` wide, its centre up to `area.off` off the raider, shown for `area.life` s.
+  raider:{hp:1,speed:5.5,noise:0.55,hl:50,hb:7,reveal:2000,reach:7000,gap:[16,24],wave:3,msl:4,cap:14,jamR:5000,jamK:2.4,area:{r:1300,off:700,lo:0.8,life:75,see:12000}},
+  // Things in the air (st.air, a list that exists only once a test setup or a mission makes one): an attack drone ('drone') or a raider's missile ('amsl'). hit: how near it must come to strike.
+  // An escort (a friend's frigate or MRCV) sees a drone within `see.drone` and a missile within `see.msl`, and acts after the frigate's usual reaction time. Each second, in this order, one layer after another:
+  // the gun (a chance against a drone or a missile within `range`; the missile chance is the frigate's own against a low missile), jamming (a drone within `range` loses its way and falls into the sea after `fall` s),
+  // the laser (one drone at a time, out of action after `time` s on it). The defence missile comes last, at a raider missile only, from the frigate's own count, as the frigate fires at the boat's missiles.
+  air:{drone:{speed:40,alt:70,hit:35,fall:3.5,fuel:300},msl:{speed:210,alt:25,hit:45,fuel:60},see:{drone:5000,msl:9000},shown:1500,gun:{range:2600,drone:0.16,msl:0},jam:{range:3200,p:0.06},laser:{range:2200,time:4}},
   friend:{max:3,area:7000,near:6000,idR:2000,idT:90,idMast:1.5},      // the friendly picture store holds at most this many pictures; a unit acts on the nearest within `area`; a detection within `near` of a convoy ship threatens it; the identify mark: within idR of an escort, mast up for idMast s, lasts idT s
   convoy:{speed:6.17,hp:2,noise:0.55,turn:0.03,hl:50,hb:7,len:10000,extra:300,torps:6},      // a convoy merchant: 12 kn, one torpedo sinks it; the route is len long and the time limit is its crossing plus extra
   strait:{clear:1800,away:360},
@@ -956,10 +966,12 @@ const V={
     sealAsk:3                       // game value: seconds to press Seal a second time
   }
 };
+// a raider missile meets the gun as the boat's own missile does
+V.air.gun.msl=V.missile.gun.low;
 const LEVELS=['unaware','suspicious','searching','tracking','attacking'];
 // Stage J: what a hit is reported as (e is the hit event). Damage comes in 1 or 2 points now, so the words give the ship's state, never a count of shots still needed.
 function hitText(e){
-  const n=e.kind==='hulk'?'hulk':e.kind==='mrcv'?'Victory-class combat vessel':e.kind==='cargo'?'high-value ship':e.kind==='merchant'?'merchant ship':e.kind==='fishing'?'fishing boat':'frigate';
+  const n=e.kind==='hulk'?'hulk':e.kind==='raider'?'raider':e.kind==='mrcv'?'Victory-class combat vessel':e.kind==='cargo'?'high-value ship':e.kind==='merchant'?'merchant ship':e.kind==='fishing'?'fishing boat':'frigate';
   return (e.weapon==='missile'?'Missile hit '+(e.where==='fore'?'forward':e.where==='aft'?'aft':'amidships')+'.':e.kind==='hulk'?'Hit on the hulk!':'Hit!')
     +(e.kind==='hulk'||e.hp<=0?'':' The '+n+' is '+(e.hp>e.max/2?'damaged.':'badly damaged.'))+(e.gun?' Their gun is out of action.':'');
 }
@@ -1002,6 +1014,9 @@ function sideOf(o){ return typeof o.side==='number'?(o.side===0?'player':o.side=
 const hunts=s=>(s.kind==='frigate'&&(sideOf(s)==='opfor'||sideOf(s)==='friend'))||(s.kind==='mrcv'&&sideOf(s)==='friend');
 // the ships hostile to the boat, whose picture of it is the shown one (st.enemy): the other side's warships only. Today that is every frigate.
 const hostile=s=>s.kind==='frigate'&&sideOf(s)==='opfor';
+// The raider carries a `like` kind (a merchant): every table keyed by ship kind reads it as that kind (looks), and the captain knows it as that kind until a close look through the periscope reveals it (shownKind).
+// A ship of any other kind carries no `like`, so for it both answers are its own kind.
+const looks=s=>s.like||s.kind, shownKind=s=>s.like&&!s.rev?s.like:s.kind;
 // where an escort belongs: so far ahead of the ship it guards and so far off its starboard side
 const station=(c,e)=>({x:c.x+Math.cos(c.h)*e.ahead+Math.sin(c.h)*e.side,z:c.z-Math.sin(c.h)*e.ahead+Math.cos(c.h)*e.side});
 // the Convoy: whether any torpedo the Archer fired is still in the water (it keeps running and homing after the Archer is out of action)
@@ -1588,6 +1603,8 @@ function createSim(opts){
   const rng3=mulberry32((seed^0x51f15e3d)>>>0), rr3=(a,b)=>a+rng3()*(b-a);
   // and a fourth, used only for whether a Free Patrol wave is the Archer, so that a wave that is not leaves every other draw as it was
   const rng4=mulberry32((seed^0x2545f491)>>>0), rr4=(a,b)=>a+rng4()*(b-a);
+  // and a fifth, for the raider and everything in the air, so that no mission without a raider ever draws from it
+  const rng5=mulberry32((seed^0x7f4a7c15)>>>0), rr5=(a,b)=>a+rng5()*(b-a);
   // fire control fits its solutions with this; a test may pass its own to see exactly what the solver is given
   const solver=typeof opts.solver==='function'?opts.solver:solveTrack;
   const events=[];
@@ -1640,6 +1657,7 @@ function createSim(opts){
     if(o.kind==='submarine') return addSub(o);
     if(o.kind==='mrcv') return addMrcv(o);
     if(o.kind==='merchant') return addMerchant(o);
+    if(o.kind==='raider') return addRaider(o);
     // three kinds: a frigate hunts, a cargo ship (the high-value ship) only steams along its route, a hulk drifts
     const kind=o.kind==='hulk'||o.kind==='cargo'?o.kind:'frigate', hulk=kind==='hulk', fr=kind==='frigate';
     const s={id:st.nextId++,kind:kind,target:!!o.target,x:o.x,z:o.z,h:o.h||0,speed:hulk?0:fr?V.ship.patrol:V.cargo.speed,hp:hulk?1:V.ship.hp,max:hulk?1:V.ship.hp,out:false,outT:0,mode:hulk?'adrift':'patrol',
@@ -1674,6 +1692,14 @@ function createSim(opts){
     const C=V.convoy, s={id:st.nextId++,kind:'merchant',target:false,x:o.x,z:o.z,h:o.h||0,speed:C.speed,hp:C.hp,max:C.hp,out:false,outT:0,mode:'transit',
       wp:o.wp||[],wi:0,sprint:false,sdT:0,circ:1,pingT:3,threat:0,fleeT:0,fleeH:0,seenT:-1,sighted:false,noise:C.noise,cm:0,cmCd:0,tubeCd:15,guard:false,
       escort:null,wave:0,scored:false,neutral:false,ident:0,known:false,hl:C.hl,hb:C.hb,convoy:true};
+    st.ships.push(s); return s;
+  }
+  // The raider: a warship disguised as a merchant, of the other side (it is nobody's friend and never neutral). It sails its route like a merchant and carries a `like` kind (a merchant): the tables keyed
+  // by ship kind read it as that, and the captain knows it as that until a close look through the periscope sets rev (see listen). It has no anti-submarine weapon. lT: seconds to its next launch; n: launches so far.
+  function addRaider(o){
+    const R=V.raider, s={id:st.nextId++,kind:'raider',like:'merchant',target:false,x:o.x,z:o.z,h:o.h||0,speed:R.speed,hp:R.hp,max:R.hp,out:false,outT:0,mode:'transit',
+      wp:o.wp||[],wi:0,sprint:false,sdT:0,circ:1,pingT:3,threat:0,fleeT:0,fleeH:0,seenT:-1,sighted:false,noise:R.noise,cm:0,cmCd:0,tubeCd:15,guard:false,
+      escort:null,wave:0,scored:false,neutral:false,ident:0,known:false,hl:R.hl,hb:R.hb,rev:false,lT:o.lT===undefined?R.gap[0]:o.lT,n:0};
     st.ships.push(s); return s;
   }
   // neutral traffic: it follows its route and reacts to nothing. It takes its numbers from the second stream and its ids from their own range.
@@ -1791,7 +1817,7 @@ function createSim(opts){
   const SUB=-1;
   for(let i=0;i<V.tubes;i++){ const w=i<V.load.t?'torpedo':'missile'; st.player.tube.push({s:w,w:w,to:'',q:'',t:0}); }
   tubeCount();
-  const API={st:st,rr:rr,rr2:rr2,rr3:rr3,rr4:rr4,addBio:addBio,addShip:addShip,addNeutral:addNeutral,addHelo:addHelo,removeShip:removeShip,detect:(kind,x,z)=>detect(st.enemy,true,kind,x,z),detectSub:(s,kind,x,z)=>detect(s.pic,false,kind,x,z),end:end,emit:emit,friend:friendStore,addDrone:addDrone,addDrones:addDrones};
+  const API={st:st,rr:rr,rr2:rr2,rr3:rr3,rr4:rr4,addBio:addBio,addShip:addShip,addNeutral:addNeutral,addHelo:addHelo,removeShip:removeShip,detect:(kind,x,z)=>detect(st.enemy,true,kind,x,z),detectSub:(s,kind,x,z)=>detect(s.pic,false,kind,x,z),end:end,emit:emit,friend:friendStore,addDrone:addDrone,addDrones:addDrones,addAir:addAir};
   M.setup(API);
   if(M.traffic) M.traffic(API);
   if(M.endless){ for(let i=0;i<V.bio.max;i++){ st.lifeT=0; lifeAround(); } } else seaLife(API,M.life,M.reach||3300);
@@ -1950,7 +1976,9 @@ function createSim(opts){
         continue;
       }
       // the raised mast shows the boat every ship in sight, whatever state it is in
-      if(p.mast&&p.mastT>=1.5&&d<V.mast.see){ s.seenT=st.t+2.5; if(!s.sighted){ s.sighted=true; const se={ship:s.id,kind:s.kind,x:s.x,z:s.z}; if(s.convoy) se.fr=1; emit('sighted',se); } }
+      if(p.mast&&p.mastT>=1.5&&d<V.mast.see){ s.seenT=st.t+2.5;
+        if(s.like&&!s.rev&&d<V.raider.reveal){ s.rev=true; s.ident=1; s.known=true; emit('classified',{ship:s.id,kind:s.kind,by:'sight'}); }      // a raider seen this close is known for what it is at once, so the sighting below names it
+        if(!s.sighted){ s.sighted=true; const se={ship:s.id,kind:shownKind(s),x:s.x,z:s.z}; if(s.convoy) se.fr=1; emit('sighted',se); } }
       if(s.out||!hunts(s)) continue;
       hear(s,sinkOf(s));
     }
@@ -2040,7 +2068,7 @@ function createSim(opts){
     // the fin strikes once as a ship passes over, not again while still under the same hull
     let over=null; const top=p.depth-K.ship.sail;
     for(const s of st.ships){
-      const B=V.tops[s.kind], dr=K.ship.draft[s.kind]; if(!B||!dr||top>=dr) continue;
+      const B=V.tops[looks(s)], dr=K.ship.draft[looks(s)]; if(!B||!dr||top>=dr) continue;
       const dx=p.x-s.x, dz=p.z-s.z; if(Math.abs(dx)+Math.abs(dz)>200) continue;
       const c=Math.cos(s.h), n=Math.sin(s.h), x=dx*c-dz*n, z=dx*n+dz*c;
       if(x<(B.aft||B.x0)||x>B.x1||Math.abs(z)>B.hw) continue;
@@ -2052,7 +2080,7 @@ function createSim(opts){
       {
         // the fin strikes the ship's bottom: masts and periscope out, a small leak in the Control room, a few hurt. The ship is not harmed, but it knows where the boat is
         dm.cd=K.ship.cd; st.stats.collisions++; dm.fin=true; p.speed*=0.5;
-        emit('collide',{with:'ship',sev:K.ship.sev,ship:s.id,kind:s.kind,neutral:!!s.neutral});
+        emit('collide',{with:'ship',sev:K.ship.sev,ship:s.id,kind:shownKind(s),neutral:!!s.neutral});
         breach(1,K.ship.breach,'ship'); shock(K.ship.sev,'ship');
         if(s.neutral) st.stats.incidents++; else if(hostile(s)&&!s.out) detect(st.enemy,true,'fix',s.x,s.z);
       }
@@ -2635,8 +2663,8 @@ function createSim(opts){
   }
   // what the sonar can tell of a ship so far: nothing, then the shaft rate, then the blade count, then the class
   function signature(s){
-    const g=V.sig[s.kind], I=V.ident;
-    return {cls:s.ident>=1?s.kind:'',shaft:s.ident>=I.shaft&&!s.out?Math.round((g.idle+g.turn*s.speed)*(0.95+0.1*luck(s.id,77))):0,blades:s.ident>=I.blades?g.blades:0};
+    const g=V.sig[looks(s)], I=V.ident;
+    return {cls:s.ident>=1?shownKind(s):'',shaft:s.ident>=I.shaft&&!s.out?Math.round((g.idle+g.turn*s.speed)*(0.95+0.1*luck(s.id,77))):0,blades:s.ident>=I.blades?g.blades:0};
   }
   // Once a second: what the boat's own sonar hears. Bearings carry an error that grows with range.
   // A bearing alone gives no range. Each bearing goes into the track's log (every few seconds), and fire control fits a solution to the log: the range firms up
@@ -2659,8 +2687,10 @@ function createSim(opts){
       const main=!s.neutral&&(mark||d<R0), rn=main?rng:rng2;
       // classification: listening builds it up, faster on a strong signal and for a quiet boat. A look through the periscope settles it at once;
       // a ping gives a range, not a class (an echo with no machinery noise at all can only be a hulk)
+      // the raider: only a look through the periscope from within V.raider.reveal shows what it is (sound never does); it is then classified afresh as what it is
+      if(s.like&&!s.rev&&seen&&d<V.raider.reveal){ s.rev=true; s.ident=1; s.known=true; emit('classified',{ship:s.id,kind:s.kind,by:'sight'}); }
       if(s.sighted||s.kind==='hulk') s.ident=1; else if(heard) s.ident=Math.min(1,s.ident+(V.ident.base+V.ident.sig*Math.sqrt(Math.min(sig,1)))*hear);
-      if(s.ident>=1&&!s.known){ s.known=true; const ce={ship:s.id,kind:s.kind,by:s.sighted?'sight':'sound'}; if(s.convoy) ce.fr=1; emit('classified',ce); }
+      if(s.ident>=1&&!s.known){ s.known=true; const ce={ship:s.id,kind:shownKind(s),by:s.sighted?'sight':'sound'}; if(s.convoy) ce.fr=1; emit('classified',ce); }
       const g=signature(s);
       if(!k) k=trackFor(s);
       if(s.out&&!k.out) freeze(k);
@@ -2765,6 +2795,7 @@ function createSim(opts){
       return;
     }
     if(live){ s.hp=Math.max(0,s.hp-pts); if(mine) st.stats.hits++; }
+    if(s.like&&mine){ s.rev=true; s.ident=1; s.known=true; }      // the boat's own weapon showed the captain what the raider is
     emit('hit',mark(Object.assign({id:t.id,ship:s.id,kind:s.kind,x:t.x,z:t.z,depth:t.depth,hp:s.hp,max:s.max},more),mine));
     // a ship put out of action by a weapon that is not the boat's is marked as already scored, so a Free Patrol pays the captain nothing for it
     if(live&&s.hp<=0){ s.out=true; s.outT=0; s.threat=0; if(!mine) s.scored=true; else if(s.kind==='frigate') st.stats.out++; emit('shipOut',{ship:s.id,kind:s.kind,x:s.x,z:s.z}); }
@@ -2921,7 +2952,7 @@ function createSim(opts){
         if(tg){
           t.target=tg===q?SUB:tg.id; t.pod=0; pod=null; t.phase='home'; t.from=0; t.pref=false; t.goto=false;
           // a lock by a torpedo that is not the boat's says what it locked on to, and is reported quietly (quiet: 1) while the boat cannot hear that torpedo
-          const e={id:t.id,side:t.side,kind:tg.ident>=1?tg.kind:''}; if(mine&&tg.convoy&&tg.ident>=1) e.fr=1; if(!mine){ e.on=tg===st.player?'you':tg.neutral?'neutral':'ship'; if(!audible(t)) e.quiet=1; }
+          const e={id:t.id,side:t.side,kind:tg.ident>=1?shownKind(tg):''}; if(mine&&tg.convoy&&tg.ident>=1) e.fr=1; if(!mine){ e.on=tg===st.player?'you':tg.neutral?'neutral':'ship'; if(!audible(t)) e.quiet=1; }
           emit('homing',e);
         }
         // with no ship in front of it the seeker can take a pod of whales or dolphins for one, close to
@@ -2965,7 +2996,7 @@ function createSim(opts){
     t.x+=Math.cos(t.h)*t.speed*dt; t.z-=Math.sin(t.h)*t.speed*dt;
     const armed=t.run>=K.arm;      // before it has run far enough to arm, whatever it meets it passes harmlessly
     if(armed) for(const s of st.ships){
-      if(s===own||s.kind==='submarine') continue;
+      if(s===own||s.kind==='submarine'||(s.like&&!mine)) continue;      // only the boat's weapons ever strike the raider
       const dx=t.x-s.x, dz=t.z-s.z, c=Math.cos(s.h), sn=Math.sin(s.h);
       if(Math.abs(dx*c-dz*sn)<s.hl&&Math.abs(dx*sn+dz*c)<s.hb&&t.depth<13){ hitShip(s,t,mine); return false; }
     }
@@ -3135,6 +3166,7 @@ function createSim(opts){
     const S=V.ship, p=st.player; tr=tr||st.enemy;
     if(s.kind==='submarine'){ stepSub(s,dt); return; }
     if(s.kind==='hulk'){ if(s.out) s.outT+=dt; return; }
+    if(s.kind==='raider'){ stepRaider(s,dt); return; }
     if(s.out){ s.outT+=dt; s.speed*=Math.exp(-dt*0.3); s.mode='out'; }
     else if(s.neutral||(s.convoy&&s.kind==='merchant')){
       // neutral traffic holds its route: a fishing boat goes round and round its patch, a merchant carries straight on. A hit slows it. The convoy's merchants do the same at the convoy's speed.
@@ -3219,6 +3251,110 @@ function createSim(opts){
     s.noise=s.neutral?V.neutral[s.kind].noise:s.convoy&&s.kind==='merchant'?V.convoy.noise:s.kind==='cargo'?V.cargo.noise:(s.kind==='mrcv'?V.mrcv.noise:1)*(0.2+0.8*Math.pow(clamp(s.speed/13,0,1),1.3));
   }
 
+  /* ---------- the raider and the air raid ---------- */
+  // The raider sails its route like a merchant and, while a convoy ship is within its reach, launches: a wave of attack drones, or a missile on every V.raider.msl-th launch. Out of action, it launches nothing more.
+  function stepRaider(s,dt){
+    const R=V.raider;
+    if(s.out){ s.outT+=dt; s.speed*=Math.exp(-dt*0.3); s.mode='out'; }
+    else{
+      let w=s.wp[s.wi]; if(w&&Math.hypot(w.x-s.x,w.z-s.z)<250){ s.wi++; w=s.wp[s.wi]; }
+      if(w) s.h=turnTo(s.h,brg(s.x,s.z,w.x,w.z),V.neutral.merchant.turn*dt);
+      s.speed+=(R.speed-s.speed)*(1-Math.exp(-dt*0.2));
+      s.lT-=dt; if(s.lT<=0) raiderLaunch(s);
+    }
+    s.x+=Math.cos(s.h)*s.speed*dt; s.z-=Math.sin(s.h)*s.speed*dt; s.noise=R.noise;
+  }
+  // the convoy ship in action nearest a point (a convoy merchant, the frigate or the MRCV), or null
+  function nearestConvoy(x,z,reach){
+    let best=null, bd=reach||1e12; for(const c of st.ships){ if(!c.convoy||c.out) continue; const d=Math.hypot(c.x-x,c.z-z); if(d<bd){ bd=d; best=c; } } return best;
+  }
+  // the escorts: a friend's frigate or MRCV in action
+  function escorts(){ const l=[]; for(const s of st.ships) if(s.convoy&&!s.out&&(s.kind==='frigate'||s.kind==='mrcv')) l.push(s); return l; }
+  function raiderLaunch(s){
+    const R=V.raider, T=nearestConvoy(s.x,s.z,R.reach);
+    s.lT=1;      // nothing in reach, or no room in the air for the whole launch: it looks again in a second
+    const msl=(s.n+1)%R.msl===0;
+    if(!T||(st.air?st.air.length:0)+(msl?1:R.wave)>R.cap) return;
+    const jam=st.ships.some(q=>q.kind==='mrcv'&&q.convoy&&!q.out&&Math.hypot(q.x-s.x,q.z-s.z)<R.jamR);
+    for(let i=0;i<(msl?1:R.wave);i++) addAir(msl?'amsl':'drone',s.x+rr5(-60,60),s.z+rr5(-60,60),T.id,s.id);
+    s.n++; s.lT=rr5(R.gap[0],R.gap[1])*(jam?R.jamK:1);
+    // an escort in sight of the launch reports it as an area, never the ship: the centre is off the raider by up to `off`
+    const A=R.area; let seen=false; for(const e of escorts()) if(Math.hypot(e.x-s.x,e.z-s.z)<A.see) seen=true;
+    const a=rr5(0,TAU), o=rr5(A.lo,1)*A.off, mk={x:s.x+Math.cos(a)*o,z:s.z-Math.sin(a)*o,r:A.r,t:st.t,life:A.life};
+    if(seen){ if(!st.airMarks) st.airMarks=[]; st.airMarks.push(mk); emit('airLaunch',{x:mk.x,z:mk.z,r:mk.r,msl:msl,jam:jam,fr:1}); }
+  }
+  // Something in the air, sent at a convoy ship (tgt). It lives in st.air, a list that exists only once a setup or the raider makes one: never in the boat's missile list, so the boat's missile camera,
+  // the Update button and the boat's missile messages never see it, and no weapon of the boat's meets it. by: the raider it came from.
+  function addAir(kind,x,z,tgt,by){
+    if(!st.air) st.air=[];
+    const A=V.air, K=kind==='amsl'?A.msl:A.drone, T=shipById(tgt), d={id:st.nextId++,kind:kind==='amsl'?'amsl':'drone',x:x,z:z,alt:K.alt,h:T?brg(x,z,T.x,T.z):0,speed:K.speed,tgt:tgt,by:by||0,x0:x,z0:z,fuel:K.fuel,seen:false,shown:false,at:0,gunBy:0,laserBy:0,laserT:0,fall:0};
+    st.air.push(d); return d;
+  }
+  // One step of the air: flight, what the escorts see, then the defence layers in a fixed order (gun, jamming, laser, defence missile); the first that succeeds ends the threat.
+  // A thing in the air never touches a ship's hit points or speed: a strike marks the ship air-damaged (airHits), a record of its own.
+  function stepAir(dt){
+    const A=V.air, Q=V.missile, L=st.air, esc=escorts(), gunners=esc.filter(e=>e.kind==='mrcv'||e.gun), roll=Math.floor(st.t+1e-9)!==Math.floor(st.t-dt+1e-9);
+    const down=(d,by)=>{ if(d.dead) return; d.dead=true; emit('airDown',{id:d.id,kind:d.kind,by:by,x:d.x,z:d.z,alt:d.alt,fr:1}); };
+    for(let k=L.length-1;k>=0;k--){
+      const d=L[k], K=d.kind==='amsl'?A.msl:A.drone;
+      if(d.fall>0){
+        // a jammed drone has lost its way: it slows and tumbles into the sea
+        d.fall-=dt; d.alt=Math.max(0,d.alt-K.alt/A.drone.fall*dt); d.speed*=Math.exp(-dt*0.6); d.h=wrap(d.h+2.4*dt); d.x+=Math.cos(d.h)*d.speed*dt; d.z-=Math.sin(d.h)*d.speed*dt;
+        if(d.fall<=0) down(d,'sea');
+      }else{
+        let T=shipById(d.tgt); if(!T||T.out||!T.convoy){ T=nearestConvoy(d.x,d.z); if(T) d.tgt=T.id; }      // the ship it was sent at is gone: the nearest convoy ship still in action, or the sea
+        if(!T){ down(d,'ditch'); }
+        else{
+          d.h=turnTo(d.h,brg(d.x,d.z,T.x,T.z),(d.kind==='amsl'?1.2:0.8)*dt); d.x+=Math.cos(d.h)*d.speed*dt; d.z-=Math.sin(d.h)*d.speed*dt;
+          if(Math.hypot(T.x-d.x,T.z-d.z)<K.hit){ T.airHits=(T.airHits||0)+1; emit('airHit',{ship:T.id,id:d.id,kind:d.kind,x:T.x,z:T.z,n:T.airHits,fr:1}); d.dead=true; }
+        }
+      }
+      d.fuel-=dt; if(d.fuel<=0) down(d,'ditch');      // out of fuel it ditches, and its place in the air is free again
+      if(d.dead){ L.splice(k,1); continue; }
+      // reported: an escort within its radar reach sees it, tracks it until it ends and acts on it after the frigate's usual reaction time
+      if(!d.seen) for(const e of esc) if(Math.hypot(e.x-d.x,e.z-d.z)<(d.kind==='amsl'?A.see.msl:A.see.drone)){ d.seen=true; d.at=st.t+Q.react[1]; break; }
+      // shown to the captain (on the plot, as a report) only once it is well away from where it was launched, so that its track never leads back to the raider
+      if(d.seen&&!d.shown&&Math.hypot(d.x-d.x0,d.z-d.z0)>=A.shown){ d.shown=true; emit('airSeen',{id:d.id,kind:d.kind,x:d.x,z:d.z,fr:1}); }
+    }
+    // the laser: each escort burns one drone at a time, the nearest it may engage, and keeps on it while it stays in reach
+    for(const d of L) if(d.laserBy&&!esc.some(e=>e.id===d.laserBy)){ d.laserBy=0; d.laserT=0; }      // its escort is out of action or gone: the drone is free for another
+    for(const e of esc){
+      let cur=null; for(const d of L) if(d.laserBy===e.id) cur=d;
+      if(cur&&(cur.fall>0||Math.hypot(cur.x-e.x,cur.z-e.z)>A.laser.range)){ cur.laserBy=0; cur.laserT=0; cur=null; }
+      if(!cur){ let bd=A.laser.range; for(const d of L){ if(d.kind!=='drone'||d.laserBy||d.fall>0||!d.seen||st.t<d.at) continue; const r=Math.hypot(d.x-e.x,d.z-e.z); if(r<bd){ bd=r; cur=d; } } if(cur){ cur.laserBy=e.id; cur.laserT=0; } }
+      if(cur) cur.laserT+=dt;
+    }
+    // the defence missiles in the air: each arrives after its time, or is wasted when what it was sent at is gone
+    if(st.airShots) for(let k=st.airShots.length-1;k>=0;k--){
+      const sh=st.airShots[k]; let m=null; for(const d of L) if(d.id===sh.m&&!d.dead) m=d; sh.t-=dt;
+      if(m&&sh.t>0) continue;
+      const kill=!!m&&rng5()<Q.sam.kill, e=shipById(sh.ship);
+      st.airShots.splice(k,1); if(e) e.busy=false;
+      emit('airSamEnd',{ship:sh.ship,id:sh.m,roll:!!m,kill:kill,fr:1});
+      if(kill) down(m,'sam');
+    }
+    // the layers, threat by threat in the order they were launched
+    for(const d of L){
+      d.gunBy=0; if(d.dead||!d.seen||st.t<d.at||d.fall>0) continue;
+      const gr=d.kind==='drone'?A.gun.drone:A.gun.msl;
+      for(const e of gunners) if(Math.hypot(e.x-d.x,e.z-d.z)<=A.gun.range){ d.gunBy=e.id; if(roll&&rng5()<gr){ down(d,'gun'); break; } }
+      if(d.dead) continue;
+      if(roll&&d.kind==='drone') for(const e of esc) if(Math.hypot(e.x-d.x,e.z-d.z)<=A.jam.range&&rng5()<A.jam.p){ d.fall=A.drone.fall; d.laserBy=0; d.laserT=0; emit('airJam',{id:d.id,ship:e.id,x:d.x,z:d.z,fr:1}); break; }
+      if(d.dead||d.fall>0) continue;
+      if(d.laserBy&&d.laserT>=A.laser.time) down(d,'laser');
+    }
+    // the defence missile, last: one in the air at a time from each frigate, from its own count, and only ever at a raider missile (never at a drone)
+    for(const e of esc){
+      if(e.kind!=='frigate'||e.busy||e.sam<=0) continue;
+      let near=null, nd=1e9;
+      for(const d of L){ if(d.kind!=='amsl'||d.dead||!d.seen||st.t<d.at) continue; const r=Math.hypot(d.x-e.x,d.z-e.z); if(r>Q.sam.range||r<Q.sam.min||r>=nd) continue;
+        let taken=false; if(st.airShots) for(const sh of st.airShots) if(sh.m===d.id) taken=true; if(!taken){ nd=r; near=d; } }
+      if(near){ if(!st.airShots) st.airShots=[]; e.sam--; e.busy=true; st.airShots.push({id:st.nextId++,ship:e.id,m:near.id,t:Q.sam.time,x:e.x,z:e.z}); emit('airSamFire',{ship:e.id,id:near.id,left:e.sam,x:e.x,z:e.z,fr:1}); }
+    }
+    for(let k=L.length-1;k>=0;k--) if(L[k].dead) L.splice(k,1);
+    if(st.airMarks) for(let k=st.airMarks.length-1;k>=0;k--) if(st.t-st.airMarks[k].t>st.airMarks[k].life) st.airMarks.splice(k,1);
+  }
+
   /* ---------- drones ---------- */
   // A drone is in st.drones, a list that exists only once a mission makes one: never in st.ships, so no weapon, collision or hit ever sees it, and it cannot be sunk.
   // It belongs to a mother ship (ship) and acts for that ship's side. A surface drone ('sdrone') has a slot 0, 1 or 2 across the line it holds; an air drone ('adrone') a slot 0 or 1 and a phase.
@@ -3294,7 +3430,7 @@ function createSim(opts){
   function overShips(h,wx,wz,T,dt){
     const H=V.helo; let need=0;
     for(const s of st.ships){
-      const B=V.tops[s.kind]; if(!B) continue;
+      const B=V.tops[looks(s)]; if(!B) continue;
       const c=Math.cos(s.h), n=Math.sin(s.h), dx=h.x-s.x, dz=h.z-s.z; if(Math.abs(dx)+Math.abs(dz)>900) continue;
       let x=dx*c-dz*n, z=dx*n+dz*c;                               // where the helicopter is as the ship sees it: x toward the bow, z across
       const x0=B.x0-H.rotor, x1=B.x1+H.rotor, hw=B.hw+H.rotor, ux=wx*c-wz*n-s.speed, uz=wx*n+wz*c;
@@ -3322,7 +3458,7 @@ function createSim(opts){
   function offShips(h){
     const R=V.helo.rotor+4;
     for(const s of st.ships){
-      const B=V.tops[s.kind]; if(!B) continue;
+      const B=V.tops[looks(s)]; if(!B) continue;
       const c=Math.cos(s.h), n=Math.sin(s.h), dx=h.tx-s.x, dz=h.tz-s.z, x=dx*c-dz*n, z=dx*n+dz*c, hw=B.hw+R;
       if(x<(B.aft||B.x0)-R||x>B.x1+R||z<=-hw||z>=hw) continue;
       const to=(z<0?-hw:hw)-z; h.tx+=to*n; h.tz+=to*c;
@@ -3421,7 +3557,7 @@ function createSim(opts){
     p.speed*=Math.exp(-dt*0.4); p.vd*=Math.exp(-dt*2); p.x+=Math.cos(p.h)*p.speed*dt; p.z-=Math.sin(p.h)*p.speed*dt;
     for(const s of st.ships){
       if(s.out||s.kind==='hulk'||s.kind==='submarine'){ if(s.out) s.outT+=dt; s.speed*=Math.exp(-dt*0.3); }
-      else s.speed+=((s.neutral?V.neutral[s.kind].speed:s.convoy&&s.kind==='merchant'?V.convoy.speed:s.kind==='cargo'?V.cargo.speed:s.kind==='mrcv'?(s.convoy?V.convoy.speed:V.mrcv.speed):V.ship.patrol)-s.speed)*(1-Math.exp(-dt*0.25));
+      else s.speed+=((s.kind==='raider'?V.raider.speed:s.neutral?V.neutral[s.kind].speed:s.convoy&&s.kind==='merchant'?V.convoy.speed:s.kind==='cargo'?V.cargo.speed:s.kind==='mrcv'?(s.convoy?V.convoy.speed:V.mrcv.speed):V.ship.patrol)-s.speed)*(1-Math.exp(-dt*0.25));
       s.x+=Math.cos(s.h)*s.speed*dt; s.z-=Math.sin(s.h)*s.speed*dt;
     }
     for(const h of st.helos){
@@ -3463,7 +3599,7 @@ function createSim(opts){
     for(let k=st.torps.length-1;k>=0;k--){ const t=st.torps[k]; if(!(weaponOf(t)==='heavy'?stepHeavyTorp(t,dt):stepLightTorp(t,dt))) st.torps.splice(k,1); }
     pickWeapon(); seekerView();
     for(let k=st.missiles.length-1;k>=0;k--){ const m=st.missiles[k]; if(m.done||!stepMissile(m,dt)) st.missiles.splice(k,1); }
-    stepDefence(dt); stepDatums();
+    stepDefence(dt); stepDatums(); if(st.air) stepAir(dt);
     for(let k=st.decoys.length-1;k>=0;k--){ const dc=st.decoys[k]; dc.life-=dt; if(dc.life<=0) st.decoys.splice(k,1); }
     for(let k=st.buoys.length-1;k>=0;k--){ const b=st.buoys[k]; b.life-=dt; if(b.life<=0) st.buoys.splice(k,1); }
     // with the Control room damaged the plot is kept up only every other second
@@ -3514,7 +3650,7 @@ function isThreat(e,st){
   }
   return false;
 }
-return {createSim:createSim,MISSIONS:MISSIONS,V:V,LEVELS:LEVELS,MSG:MSG,hitText:hitText,STEP:STEP,wrap:wrap,bearing:brg,pace:pace,isThreat:isThreat,solveTrack:solveTrack,firePlan:firePlan,intercept:intercept,hullNoise:hullNoise,bandDepth:bandDepth};
+return {createSim:createSim,MISSIONS:MISSIONS,V:V,shownKind:shownKind,LEVELS:LEVELS,MSG:MSG,hitText:hitText,STEP:STEP,wrap:wrap,bearing:brg,pace:pace,isThreat:isThreat,solveTrack:solveTrack,firePlan:firePlan,intercept:intercept,hullNoise:hullNoise,bandDepth:bandDepth};
 })();
 
 </script>
@@ -3543,7 +3679,7 @@ const REDUCED=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)
 const SIM=window.StraitSim, GV=SIM.V, STEP=SIM.STEP, wrap=SIM.wrap;
 const ALL_IDS=Object.keys(SIM.MISSIONS), isMission=m=>typeof m==='string'&&ALL_IDS.indexOf(m)>=0;
 const ENDLESS=m=>!!SIM.MISSIONS[m].endless, MISSION_IDS=ALL_IDS.filter(m=>!ENDLESS(m)), PATROL=ALL_IDS.filter(ENDLESS)[0];
-const CLS={frigate:'Frigate',mrcv:'Combat vessel',cargo:'High-value ship',merchant:'Merchant',fishing:'Fishing boat',hulk:'Hulk',bio:'Biologic',submarine:'Submarine'}, NEUTRAL={merchant:1,fishing:1}, LETTER={frigate:'F',mrcv:'V',cargo:'H',merchant:'M',fishing:'B',submarine:'S'};
+const CLS={frigate:'Frigate',mrcv:'Combat vessel',cargo:'High-value ship',merchant:'Merchant',fishing:'Fishing boat',hulk:'Hulk',bio:'Biologic',submarine:'Submarine',raider:'Raider'}, NEUTRAL={merchant:1,fishing:1}, LETTER={frigate:'F',mrcv:'V',cargo:'H',merchant:'M',fishing:'B',submarine:'S',raider:'R'};
 // the Duel: the rough note on a classified submarine of which side of the layer it was heard on
 // a ship of the convoy, once classified, carries friend: it is a friend and neither a neutral nor a hostile. calm: neither hostile nor unknown (hold fire). tagOf: the word after the class.
 const calm=o=>!!o&&(!!o.friend||!!NEUTRAL[o.cls]), tagOf=o=>o.friend?' \u00b7 friendly':NEUTRAL[o.cls]?' \u00b7 neutral':'', C_FRIEND='#7fb0e6', C_FRIEND_RGB='127,176,230';
@@ -4277,7 +4413,7 @@ for(let i=0;i<FXN;i++) fxPos[i*3+1]=-9999;
 const fxGeo=new T.BufferGeometry(); fxGeo.setAttribute('position',new T.BufferAttribute(fxPos,3)); fxGeo.setAttribute('color',new T.BufferAttribute(fxCol,3));
 const fx=new T.Points(fxGeo,new T.PointsMaterial({size:0.75,map:DOT,vertexColors:true,transparent:true,blending:T.AdditiveBlending,depthWrite:false,sizeAttenuation:true}));
 fx.frustumCulled=false; fx.renderOrder=4; scene.add(fx);
-let fxI=0; const acc=new Float32Array(24);
+let fxI=0; const acc=new Float32Array(28);
 function emit(x,y,z,vx,vy,vz,life,r,g,b){
   const i=fxI; fxI=(fxI+1)%FXN; const j=i*3;
   fxPos[j]=x; fxPos[j+1]=y; fxPos[j+2]=z; fxVel[j]=vx; fxVel[j+1]=vy; fxVel[j+2]=vz; fxTint[j]=r; fxTint[j+1]=g; fxTint[j+2]=b; fxLife[i]=fxMax[i]=life;
@@ -4709,6 +4845,49 @@ function merchantDetail(hi){
   }
   return {hi:mergeC(P),bars:k.B,crew:null};
 }
+// the raider: a merchant hull and deckhouse, but not every stack is boxes. Two bays hold rows of upright launch canisters among the containers, a white radar dome sits on the bridge,
+// a small gun mount stands forward and flying-wing drones ride on trailers on the open deck. No name, number or flag.
+function raiderDetail(hi){
+  const HULL=0x26282b, RED=0x6d2d28, DECK=0x4f5354, WH=0xd8d2bf, W2=0xbdb7a5, DK=0x2e3234, GLASS=0x17212a, RAIL=0xb9bfbd, CAN=0x646b5e, CAP=0x2c3033, DOME=0xf1f1ec, DW=0x9aa3a5, k=kit();
+  const P=k.P, hash=(a,b,c)=>fr(Math.sin(a*12.9898+b*78.233+c*37.719)*43758.5453);
+  if(hi) P.push(hullHi(BOX_ST,4,tubHalf,{side:HULL,deck:DECK,boot:0x151719,red:RED,y0:-0.3,y1:1,cap:2.2}));
+  else{ const rings=BOX_ST.map(q=>[[q[2],q[1]],[q[2]*0.94,0.3],[q[2]*0.62,q[3]*0.7],[0,q[3]],[-q[2]*0.62,q[3]*0.7],[-q[2]*0.94,0.3],[-q[2],q[1]]].map(v=>new T.Vector3(q[0],v[1],v[0])));
+    rings.unshift(rings[0].map(v=>new T.Vector3(v.x,2.2,0))); const hull=loft(rings,true).toNonIndexed(); hull.computeVertexNormals();
+    const q=hull.attributes.position, nm=hull.attributes.normal, col=new Float32Array(q.count*3), a=new T.Color(HULL), b=new T.Color(RED), d=new T.Color(DECK);
+    for(let i=0;i<q.count;i+=3){ const cy=(q.getY(i)+q.getY(i+1)+q.getY(i+2))/3, c=cy<0.4?b:(Math.abs(nm.getY(i))>0.85&&cy>3)?d:a; for(let j=0;j<3;j++) col.set([c.r,c.g,c.b],(i+j)*3); }
+    hull.setAttribute('color',new T.BufferAttribute(col,3)); P.push(hull); }
+  const HSE=blk(-49,-38,7.4,-48.4,-38.6,7,5.6,13.4), BR=blk(-48,-39.6,7.6,-47.6,-40,7.4,13.4,16.2);
+  k.blk(HSE,WH); k.blk(BR,WH); k.blk(blk(-47.6,-44.4,1.7,-47.2,-44.8,1.4,16.2,20.6,0.5,0.5),DK); k.cyl(0.2,0.26,4.6,-41.6,18.5,0,WH);
+  // the radar dome: a white ball on a short stalk over the bridge
+  k.cyl(0.35,0.45,1.6,-43.4,17,0,W2); k.ball(2.1,-43.4,19,0,DOME);
+  k.box(66,0.5,15.8,-3.8,6.0,0,DK);
+  // containers in bays 0 to 3 aft and 8 to 9 forward; canisters in bays 4 and 5; drone trailers on the open deck in bays 6 and 7
+  for(const b of [0,1,2,3,8,9]){ const x=-33.5+b*6.6, tiers=b===9?2:b===8?3:4;
+    for(let c=0;c<6;c++){ const z=-6.4+c*2.56, n=Math.max(1,tiers-(hash(b,c,1)<0.3?1:0));
+      if(hi) for(let t=0;t<n;t++) k.box(6.1,2.5,2.44,x,7.5+t*2.6,z,BOX_COL[Math.floor(hash(b,c,t+2)*BOX_COL.length)]);
+      else k.box(6.1,2.6*n-0.1,2.44,x,6.2+1.3*n,z,BOX_COL[Math.floor(hash(b,c,2)*BOX_COL.length)]); } }
+  // upright launch canisters, in rows with a low container stack at each end of the group
+  for(const b of [4,5]){ const x=-33.5+b*6.6;
+    for(let i=0;i<4;i++) for(let c=0;c<6;c++){ const cx=x-2.4+i*1.6, cz=-6.4+c*2.56, h=hi?5.2:5.2;
+      if(hi){ k.cyl(0.62,0.62,h,cx,6.25+h/2,cz,CAN,0,0,0,10); k.cyl(0.66,0.66,0.34,cx,6.25+h+0.1,cz,CAP,0,0,0,10); k.cyl(0.66,0.66,0.3,cx,6.25+0.6,cz,CAP,0,0,0,10); }
+      else k.box(1.2,h,1.2,cx,6.25+h/2,cz,CAN); } }
+  // two trailers, each with a flying-wing drone: bed and wheels, a flat body, two swept wings
+  for(const x of [6.1+1.2,12.7+0.4]) for(const z of [-3.6,3.6]){
+    k.box(4.6,0.22,2.2,x,6.45,z,DK); k.cyl(0.5,0.5,0.4,x-1.4,6.4,z-1.2,CAP,HALF,0,0,8); k.cyl(0.5,0.5,0.4,x-1.4,6.4,z+1.2,CAP,HALF,0,0,8);
+    if(hi){ k.box(3.4,0.34,1.0,x,6.95,z,DW); for(const sd of [-1,1]) k.box(2.6,0.1,1.5,x-0.35,6.95,z+sd*1.05,0xaab3b5,0,sd*0.6,0); k.box(0.9,0.3,0.9,x+1.8,6.92,z,0xaab3b5); }
+    else k.box(3.4,0.5,3.6,x,6.8,z,DW); }
+  if(hi){
+    k.add(blkGeo(BR,14.4,15.6,0.05,-44),GLASS); k.mull(BR,14.35,15.65,1.3,WH,-43.9);
+    [-1,1].forEach(sd=>{ [7.6,9.9,12.1].forEach(y=>{ for(let x=-47.4;x<-39;x+=2.1) k.onSide(HSE,x,y,sd,0.8,0.8,GLASS,0.03); }); k.door(HSE,-40.2,6.7,sd,DK,W2);
+      k.rail([[-47.4,16.2,sd*7.1],[-40.2,16.2,sd*7.1]],RAIL); });
+    [7.6,9.9,12.1].forEach(y=>{ for(let z=-6;z<=6.01;z+=2) k.box(0.1,0.8,0.8,lerp(-38,-38.6,(y-5.6)/7.8)+0.03,y,z,GLASS); });
+    k.cyl(0.22,0.28,7,45,10.4,0,WH); k.bar([45,12.6,-1.6],[45,12.6,1.6],0.14,WH);
+    tubRail(k,BOX_ST,-51,40,RAIL);
+  }
+  // the small gun mount on the forecastle: a drum, a turret and a short barrel
+  k.cyl(1.0,1.1,0.9,44,6.9,0,DK,0,0,0,10); k.box(1.9,1.0,1.7,44,7.8,0,W2); k.bar([44.6,7.9,0],[47.4,8.0,0],0.26,DK);
+  return {hi:mergeC(P),bars:k.B,crew:null};
+}
 // a fishing boat: wheelhouse forward, a frame and a net drum aft, long poles swung out to the sides
 const FISH_GEO=(function(){
   const ST=[[-12,2.3,3.0,-0.6],[-9,2.3,3.5,-1.5],[4,2.6,3.6,-1.7],[9.5,3.2,2.4,-1.3],[12.5,3.7,0.9,-0.4],[14,4.0,0.15,1.6]], k=kit(true), WH=0xd9d6c8, TEAL=0x1f5a6b, DK=0x2b3033, GY=0x8b9094;
@@ -4727,7 +4906,7 @@ const FISH_GEO=(function(){
 // one picture per kind of ship for its sides: the tone of each plate, the frames showing through, dirt and rust run down from the deck drains and the anchor.
 // Red holds dirt, green rust, blue the tone of the plate. It is laid on by length and height, the same on both sides.
 function sideTexture(kind,M){
-  const ST=kind==='frigate'?FRIG_ST:kind==='mrcv'?MRCV_ST:kind==='cargo'?CARGO_ST:kind==='merchant'?BOX_ST:null, w=M.w, d=M.d, E=[];
+  const ST=kind==='frigate'?FRIG_ST:kind==='mrcv'?MRCV_ST:kind==='cargo'?CARGO_ST:kind==='merchant'||kind==='raider'?BOX_ST:null, w=M.w, d=M.d, E=[];
   let xa=1e9, xb=-1e9, top=1;
   for(let i=0;i<w;i++){ let j=0; while(j<d&&M.H[j*w+i]<=M.yLow) j++; E.push(j<d?M.H[Math.min(j+1,d-1)*w+i]:NaN); if(j<d){ const x=M.x0+(i+0.5)*M.cell; xa=Math.min(xa,x); xb=Math.max(xb,x); } }
   if(ST){ xa=ST[0][0]; xb=ST[ST.length-1][0]; }
@@ -4967,8 +5146,8 @@ function makeAirDrone(){
 const SHIPDET={};
 function shipDetail(kind){
   if(!SHIPDET[kind]){
-    const d=kind==='frigate'?frigateDetail():kind==='mrcv'?mrcvDetail():kind==='sdrone'?sdroneDetail():kind==='cargo'?cargoDetail():kind==='merchant'?merchantDetail(true):null;
-    const lo=kind==='frigate'?HG.frig:kind==='mrcv'?MRCV_GEO:kind==='sdrone'?SDRONE_GEO:kind==='cargo'?CARGO_GEO:kind==='merchant'?merchantDetail(false).hi:kind==='fishing'?FISH_GEO:HULK_GEO;
+    const d=kind==='frigate'?frigateDetail():kind==='mrcv'?mrcvDetail():kind==='sdrone'?sdroneDetail():kind==='cargo'?cargoDetail():kind==='merchant'?merchantDetail(true):kind==='raider'?raiderDetail(true):null;
+    const lo=kind==='frigate'?HG.frig:kind==='mrcv'?MRCV_GEO:kind==='sdrone'?SDRONE_GEO:kind==='cargo'?CARGO_GEO:kind==='merchant'?merchantDetail(false).hi:kind==='raider'?raiderDetail(false).hi:kind==='fishing'?FISH_GEO:HULK_GEO;
     const M=topMap([[d&&d.hi||lo,null]],kind==='fishing'||kind==='sdrone'?128:512,kind==='cargo'?128:kind==='mrcv'?96:64), S=sideTexture(kind,M);
     if(!LITE) bakeShade(M,SUN_DIR.x,SUN_DIR.y,SUN_DIR.z);
     // two paints that differ only in whether the cast shade counts, so that handing it to another ship needs no new shader
@@ -4980,7 +5159,7 @@ function shipDetail(kind){
 }
 // where the bow wave, the wake and the smoke start on each kind of ship, and how long it is
 const SHIP_SHAPE={frigate:{bow:50,stern:-57,beam:5,sx:-24.5,sy:17.5,len:115},hulk:{bow:38,stern:-40,beam:5,sx:-4,sy:6,len:84},cargo:{bow:60,stern:-66,beam:8,sx:-53.5,sy:23.5,len:133},
-  merchant:{bow:48,stern:-52,beam:7,sx:-46,sy:20.5,len:106},fishing:{bow:12,stern:-12,beam:2.6,sx:3,sy:6,len:26},
+  merchant:{bow:48,stern:-52,beam:7,sx:-46,sy:20.5,len:106},raider:{bow:48,stern:-52,beam:7,sx:-46,sy:20.5,len:106},fishing:{bow:12,stern:-12,beam:2.6,sx:3,sy:6,len:26},
   mrcv:{bow:66,stern:-75,beam:9,sx:-17.6,sy:24,len:150},sdrone:{bow:8,stern:-8,beam:1.8,sx:-3,sy:3,len:16}};
 function makeShip(kind){
   if(kind==='submarine') return makeSub();
@@ -5464,6 +5643,7 @@ function snap(){
   for(const t of st.torps) e.set(t.id,{x:t.x,z:t.z,y:t.phase==='chute'?t.alt:-t.depth,h:t.h});
   for(const b of st.bios) e.set(b.id,{x:b.x,z:b.z,y:-b.depth,h:b.h});
   for(const m of st.missiles) e.set(m.id,{x:m.x,z:m.z,y:m.alt,h:m.h});
+  if(st.air) for(const a of st.air) e.set(a.id,{x:a.x,z:a.z,y:a.alt,h:a.h});
   return {x:p.x,z:p.z,h:p.h,depth:p.depth,speed:p.speed,e:e};
 }
 const _p={x:0,z:0,y:0,h:0,vy:0};
@@ -5754,11 +5934,75 @@ function airBurst(wx,wz,alt){
   flash(wx,wz,alt,30,0.7); plOn=Math.max(plOn,5); plume.visible=true;
   for(let n=0;n<18;n++){ const i=plI, j=i*3, a=rnd(0,2*PI); plI=(plI+1)%PLN; plPos[j]=wx-RS.ox; plPos[j+1]=waterY+Math.max(1,alt); plPos[j+2]=wz-RS.oz; plVel[j]=Math.cos(a)*rnd(4,22); plVel[j+1]=rnd(-2,12); plVel[j+2]=Math.sin(a)*rnd(4,22); plLife[i]=rnd(1.5,3.5); plG[i]=9.8; }
 }
+/* ---------- the raider's air raid in the picture: attack drones and raider missiles in flight, the escorts' gun, laser and defence missiles against them (an original generic look; sizes are game values) ---------- */
+const AIR_DRONE_GEO=(function(){
+  const parts=[tf(new T.BoxGeometry(2.6,0.26,0.8),at(0,0,0))];
+  const nose=new T.SphereGeometry(0.4,8,6); nose.scale(1.6,0.5,1); parts.push(tf(nose,at(1.4,0,0)));
+  for(const sd of [-1,1]) parts.push(tf(new T.BoxGeometry(2.4,0.07,1.5),at(-0.35,0,sd*0.95,0,sd*0.62,0)));
+  return mergeGeos(parts);
+})();
+const airDroneMat=new T.MeshLambertMaterial({color:0xaab3b5,emissive:0x262c2e});
+const AIRV=new Map(), ASP_N=4, ASP=[], LZ=[], AG_N=4;
+for(let i=0;i<ASP_N;i++) ASP.push(glow(0xffe6b0));
+for(let i=0;i<3;i++) LZ.push(glow(0xff6a50,6));
+const lzPos=new Float32Array(3*6), lzGeo=new T.BufferGeometry(); lzGeo.setAttribute('position',new T.BufferAttribute(lzPos,3));
+const lzLine=new T.LineSegments(lzGeo,new T.LineBasicMaterial({color:0xff5a4a,transparent:true,opacity:0.95,fog:false,depthWrite:false})); lzLine.frustumCulled=false; lzLine.renderOrder=5; lzLine.visible=false; scene.add(lzLine);
+const agPos=new Float32Array(AG_N*3*6), agGeo=new T.BufferGeometry(); agGeo.setAttribute('position',new T.BufferAttribute(agPos,3));
+const agLine=new T.LineSegments(agGeo,new T.LineBasicMaterial({color:0xffe9a8,transparent:true,opacity:0.9,fog:false,depthWrite:false})); agLine.frustumCulled=false; agLine.renderOrder=5; agLine.visible=false; scene.add(agLine);
+const AFX={things:0,tracers:0,lasers:0,shots:0,flashes:0,trail:0};      // what was drawn last frame, for the checks (flashes and trail: puffs drawn since the mission began)
+function makeAirThing(kind){ const m=kind==='amsl',o=new T.Mesh(m?MSL_GEO:AIR_DRONE_GEO,m?mslMat:airDroneMat); o.rotation.order='YZX'; o.scale.setScalar(m?1.5:2.4); scene.add(o); return {o:o,fl:m?glow(0xffb45a):null,seen:0,spin:0,m:m}; }
+function dropAir(v){ scene.remove(v.o); if(v.fl){ scene.remove(v.fl); v.fl.material.dispose(); } }
+function clearAirFx(){ AIRV.forEach(dropAir); AIRV.clear(); ASP.forEach(s=>{ s.visible=false; }); LZ.forEach(s=>{ s.visible=false; }); lzLine.visible=agLine.visible=false; AFX.things=AFX.tracers=AFX.lasers=AFX.shots=AFX.flashes=AFX.trail=0; }
+function syncAir(dt,k,under,cx,cz){
+  const st=G.st, live=G.running&&!st.over, Q=GV.missile, A=GV.air; let n, gi=0, li=0, nt=0;
+  for(const d of st.air||[]){
+    let v=AIRV.get(d.id); if(!v){ v=makeAirThing(d.kind); AIRV.set(d.id,v); }
+    v.seen=frameNo;
+    if(!pose(d.id,k)){ v.o.visible=false; if(v.fl) v.fl.visible=false; continue; }
+    const x=_p.x-RS.ox, z=_p.z-RS.oz, y=waterY+_p.y, camD=Math.hypot(x-cx,z-cz,y-camera.position.y), c=Math.cos(_p.h), sn=Math.sin(_p.h), msl=v.m, tumble=d.fall>0;
+    v.o.visible=live; if(live) nt++; v.o.position.set(x,y,z);
+    if(tumble){ v.spin+=dt*6; v.o.rotation.set(v.spin,_p.h,-0.5); }
+    else v.o.rotation.set(0,_p.h,msl?clamp(Math.atan2(_p.vy,Math.max(d.speed,20)),-1.2,1.2):0);
+    if(v.fl){ v.fl.visible=live&&!under; if(v.fl.visible){ v.fl.position.set(x-3.6*c,y,z+3.6*sn); v.fl.scale.setScalar(Math.max(2.6*(REDUCED?1:rnd(0.85,1.15)),camD*0.005)); v.fl.material.opacity=0.8; } }
+    if(live&&!under&&camD<2600){
+      if(msl){ n=Math.min(MSL_PUFFS,rate(22,36*dt)); while(n-->0){ const back=rnd(0,d.speed*dt); puff(x-(3.6+back)*c,y,z+(3.6+back)*sn,0.5,rnd(0.9,1.6)); } }
+      else if(tumble){ n=Math.min(4,rate(23,30*dt)); while(n-->0) puff(x+rnd(-0.4,0.4),y,z+rnd(-0.4,0.4),0.5,rnd(1.2,2)); }
+    }
+    // the gun: tracer from the ship's fore deck towards what it is firing at
+    if(live&&d.gunBy&&gi<AG_N&&!tumble){ const s=st.ships.find(q=>q.id===d.gunBy);
+      if(s){ const gx=s.x+Math.cos(s.h)*s.hl*0.55-RS.ox, gz=s.z-Math.sin(s.h)*s.hl*0.55-RS.oz, gy=waterY+9, dx=x-gx, dy=y-gy, dz=z-gz, L=Math.hypot(dx,dy,dz)||1;
+        for(let j=0;j<3;j++){ const a=((RS.t*850/L+j/3)%1)*L, b=Math.min(L,a+24), q=(gi*3+j)*6;
+          agPos[q]=gx+dx*a/L; agPos[q+1]=gy+dy*a/L; agPos[q+2]=gz+dz*a/L; agPos[q+3]=gx+dx*b/L; agPos[q+4]=gy+dy*b/L; agPos[q+5]=gz+dz*b/L; }
+        if(!REDUCED&&rate(24,9*dt)){ flash(s.x+Math.cos(s.h)*s.hl*0.55,s.z-Math.sin(s.h)*s.hl*0.55,9,5,0.09); AFX.flashes++; }
+        gi++; } }
+    // the laser: a thin red beam from the escort's mast head to the drone it holds, the spot on the drone brightening as it burns through
+    if(live&&d.laserBy&&li<LZ.length&&!tumble){ const s=st.ships.find(q=>q.id===d.laserBy);
+      if(s&&!s.out){ const gx=s.x+Math.cos(s.h)*s.hl*0.2-RS.ox, gz=s.z-Math.sin(s.h)*s.hl*0.2-RS.oz, q=li*6, f=clamp(d.laserT/A.laser.time,0,1);
+        lzPos[q]=gx; lzPos[q+1]=waterY+18; lzPos[q+2]=gz; lzPos[q+3]=x; lzPos[q+4]=y; lzPos[q+5]=z;
+        const sp=LZ[li]; sp.visible=!under; sp.position.set(x,y,z); sp.scale.setScalar(Math.max(4,camD*0.006)*(0.6+1.6*f)); sp.material.opacity=0.5+0.5*f; li++; } }
+  }
+  AIRV.forEach((v,id)=>{ if(v.seen!==frameNo){ dropAir(v); AIRV.delete(id); } });
+  AFX.things=nt; AFX.tracers=gi; AFX.lasers=li; agLine.visible=gi>0&&!under; if(gi){ agGeo.setDrawRange(0,gi*6); agGeo.attributes.position.needsUpdate=true; }
+  for(let q=li;q<LZ.length;q++) LZ[q].visible=false;
+  lzLine.visible=li>0&&!under; if(li){ lzGeo.setDrawRange(0,li*2); lzGeo.attributes.position.needsUpdate=true; }
+  // the frigate's defence missiles at a raider missile: a bright point each with a thin trail, as the boat's own side is drawn
+  let di=0;
+  for(const d of st.airShots||[]){
+    if(di>=ASP.length) break; if(!live||!pose(d.m,k)) continue;
+    const f=clamp(1-(d.t+(1-k)*STEP)/Q.sam.time,0,1), x0=d.x-RS.ox, z0=d.z-RS.oz, x1=_p.x-RS.ox, z1=_p.z-RS.oz, L=Math.hypot(x1-x0,z1-z0);
+    const x=lerp(x0,x1,f), z=lerp(z0,z1,f), y=waterY+lerp(14,_p.y,f)+Math.min(120,0.05*L)*Math.sin(PI*f), camD=Math.hypot(x-cx,z-cz), sp=ASP[di++];
+    sp.visible=!under; sp.position.set(x,y,z); sp.scale.setScalar(Math.max(5,camD*0.009));
+    if(!under&&camD<3200){ n=Math.min(6,rate(25,50*dt)); AFX.trail+=n; while(n-->0){ const b=f-rnd(0,0.012); puff(lerp(x0,x1,b),y+rnd(-0.6,0.6),lerp(z0,z1,b),0.4,rnd(0.8,1.4)); } }
+  }
+  AFX.shots=di; for(;di<ASP.length;di++) ASP[di].visible=false;
+}
 function syncEntities(dt,k){
   const st=G.st, under=camera.position.y<waterY, lodK=VH/(2*Math.tan(camera.fov*PI/360)), cx=camera.position.x, cz=camera.position.z; let n, wk=0, fi=0, castD=420, castV=null;
   huntClip.constant=under?waterY+0.05:1e6;
   for(const s of st.ships){
-    let v=SHIPS.get(s.id); if(!v){ v=makeShip(s.kind); v.hp0=s.hp; SHIPS.set(s.id,v); }
+    const mk=SIM.shownKind(s); let v=SHIPS.get(s.id);
+    if(v&&v.mk!==mk){ dropView(v); SHIPS.delete(s.id); v=null; }      // the raider is drawn as the plain merchant it passes for until it is revealed, and then as itself
+    if(!v){ v=makeShip(mk); v.mk=mk; v.hp0=s.hp; SHIPS.set(s.id,v); }
     v.seen=frameNo;
     if(!pose(s.id,k)) continue;
     const x=_p.x-RS.ox, z=_p.z-RS.oz, c=Math.cos(_p.h), sn=Math.sin(_p.h), u=s.out?0:s.speed, camD=Math.hypot(x-cx,z-cz), near=camD<1000;
@@ -5794,6 +6038,7 @@ function syncEntities(dt,k){
         while(n-->0){ const i=plI, j=i*3, sd=Math.random()<0.5?-1:1, lx=v.bow-rnd(0.5,5), lz=sd*rnd(0.3,1.6), out=rnd(1,3.2); plI=(plI+1)%PLN;
           plPos[j]=x+lx*c+lz*sn; plPos[j+1]=waterY+0.3; plPos[j+2]=z-lx*sn+lz*c; plVel[j]=u*0.55*c+sd*sn*out; plVel[j+1]=rnd(1.6,3.2)+u*0.3; plVel[j+2]=-u*0.55*sn+sd*c*out; plLife[i]=rnd(0.9,1.7); plG[i]=9.8; } }
     }
+    if(s.airHits&&!s.out&&G.running&&camD<4000){ n=rate(26,Math.min(3,0.8+0.5*s.airHits)*dt); while(n-->0) smokeEmit(x+v.sx*c,waterY+v.sy,z-v.sx*sn); }      // struck from the air: smoke, and it carries on
     if(s.out&&G.running){
       const fx0=x+v.sx*c, fz0=z-v.sx*sn, fy0=waterY+v.sy-2.2*sink;
       if(camD<4000){ n=rate(11,9*dt); while(n-->0) smokeEmit(fx0,fy0,fz0); }
@@ -5859,7 +6104,7 @@ function syncEntities(dt,k){
     if(!fall&&!st.over&&Math.hypot(x-cx,z-cz)<600){ const L=t.side?1.6:3.2; n=rate(10,(t.side?30:40)*dt); while(n-->0) emit(x-L*cp*Math.cos(_p.h),y+rnd(-0.1,0.1),z+L*cp*Math.sin(_p.h),rnd(-0.4,0.4),rnd(0.2,0.6),rnd(-0.4,0.4),rnd(1,2.2),0.75,0.95,1); }
   }
   TORPS.forEach((v,id)=>{ if(v.seen!==frameNo){ dropView(v); TORPS.delete(id); } });
-  syncMissiles(dt,k,under,cx,cz);
+  syncMissiles(dt,k,under,cx,cz); syncAir(dt,k,under,cx,cz);
   wires.visible=live&&nw>0; if(nw){ wireGeo.setDrawRange(0,nw*2); wireGeo.attributes.position.needsUpdate=true; }
   // noisemakers: a small canister in a cloud of bubbles (the boat's own and the frigate's look the same)
   for(const d of st.decoys){
@@ -5909,7 +6154,7 @@ function eyeNext(){
   const own=st.torps.filter(t=>t.side===0), mc=mainContact(), list=[[0,0,'']];
   if(own.length) list.push([1,(own.find(t=>t.id===st.player.wireId)||own[own.length-1]).id,'']);      // the torpedo the wire orders go to, or the newest
   if(st.missiles.length) list.push([4,st.missiles[st.missiles.length-1].id,'']);      // the newest missile in flight
-  st.ships.filter(q=>q.known).sort((a,b)=>(mc&&b.id===mc.id?1:0)-(mc&&a.id===mc.id?1:0)).forEach(q=>list.push([2,q.id,q.kind]));
+  st.ships.filter(q=>q.known).sort((a,b)=>(mc&&b.id===mc.id?1:0)-(mc&&a.id===mc.id?1:0)).forEach(q=>list.push([2,q.id,SIM.shownKind(q)]));
   if(st.contacts.some(c=>c.kind==='helo')) st.helos.filter(h=>h.phase!=='deck').forEach(h=>list.push([2,h.id,'helo']));   // a helicopter that can be heard overhead
   st.bios.filter(b=>b.known).forEach(b=>list.push([3,b.id,b.kind]));
   if(list.length===1){ say('Camera: nothing else to look at yet. It can ride with your torpedo or missile, or visit a ship or sea life you have identified.',0,4.5); return; }
@@ -6544,7 +6789,7 @@ function drawRing(){
 /* ---------- tactical map: a flat chart, north up, centred on the boat until it is dragged. It shows only what the boat itself knows. ---------- */
 const HUD_SOLID=[briefEl,gaugesEl,document.querySelector('.topbtns'),alertEl,statusEl,ringC,$('dslide'),keysEl,padEl,actsEl,mapbarEl,dpanel,wpnEl,tsetEl];
 const TABLE_SOLID=[tbarEl,actsEl,mapbarEl,tbInset,tbUp,tbDown,dSlide,alertEl,tbCon,dpanel,briefEl,tmenuEl,wpnEl,tsetEl];   // the same for the tabletop; their boxes are measured by layoutTable, not on every drawing
-const mapC=$('mapc'), mapG=mapC.getContext('2d'), MAP={span:4000,trail:[],lastT:-9,panX:0,panZ:0,manual:false,rects:[],wf:[],wfT:-9,wfBox:[0,0,0,0],datums:[],j:[0,0,0,0,0]}, MAP_DATUM=180, SPANS=[1000,2000,4000,8000];
+const mapC=$('mapc'), mapG=mapC.getContext('2d'), MAP={span:4000,trail:[],lastT:-9,panX:0,panZ:0,manual:false,rects:[],wf:[],wfT:-9,wfBox:[0,0,0,0],datums:[],j:[0,0,0,0,0,0,0]}, MAP_DATUM=180, SPANS=[1000,2000,4000,8000];
 function mapZoom(d){ MAP.span=SPANS[clamp(SPANS.indexOf(MAP.span)+d,0,SPANS.length-1)]; MAP.manual=true; }
 // the zoom the map opens at: tight when something is known to be close, wider when it is far off
 function autoSpan(){
@@ -6662,7 +6907,7 @@ function drawMap(){
     label(t.phase==='home'||t.phase==='bait'?'homing':t.phase==='transit'?'in transit':t.wire?(p.wireId===t.id?'on the wire: steering this one':'on the wire'):'wire cut',x+9,y+11,'#7fe0b0','left',7); }
   // Stage J: the missile on the plot. Where it broke the surface wears a small ring, "datum": that is where they will search. A dashed line runs from there to its aim point,
   // and to what its seeker has locked once it locks. Chaff is a small hazy mark that fades; the ship's fire at the missile is drawn as short lines from the ship.
-  const jn=MAP.j, onp=(x,y)=>x>=0&&x<=W&&y>=0&&y<=H; jn[0]=jn[1]=jn[2]=jn[3]=jn[4]=0;      // how many of each are on the plot (datum rings, chaff, missiles, defence missiles, gun lines), for the checks
+  const jn=MAP.j, onp=(x,y)=>x>=0&&x<=W&&y>=0&&y<=H; jn[0]=jn[1]=jn[2]=jn[3]=jn[4]=jn[5]=jn[6]=0;      // how many of each are on the plot (datum rings, chaff, missiles, defence missiles, gun lines), for the checks
   for(const d of MAP.datums){ const a=st.t-d.t; if(a>MAP_DATUM) continue; const x=X(d.x), y=Y(d.z); if(onp(x,y)) jn[0]++; const al=Math.min(1,(MAP_DATUM-a)/30);
     g.strokeStyle='rgba(255,107,92,'+(0.9*al).toFixed(2)+')'; g.lineWidth=1.5; g.beginPath(); g.arc(x,y,7,0,TAU); g.stroke(); keep(x,y,8); label('datum',x+10,y+11,'rgba(255,107,92,'+(0.35+0.65*al).toFixed(2)+')','left',6,true); }
   for(const c of st.clouds){ const x=X(c.x), y=Y(c.z); if(onp(x,y)) jn[1]++; const al=clamp(c.life/GV.missile.chaff.life,0,1), r=Math.max(6,GV.missile.chaff.r*k);
@@ -6680,6 +6925,15 @@ function drawMap(){
     g.strokeStyle='#ff6b5c'; g.lineWidth=2; g.beginPath(); g.moveTo(x0+dx*a,y0+dy*a); g.lineTo(x0+dx*f,y0+dy*f); g.stroke(); }
   for(const s of st.ships){ if(!s.gunAt) continue; const m=st.missiles.find(q=>q.id===s.gunAt); if(!m) continue; const x0=X(s.x), y0=Y(s.z); if(onp(x0,y0)) jn[4]++; const dx=X(m.x)-x0, dy=Y(m.z)-y0, L=Math.hypot(dx,dy)||1, n=Math.min(L,28);
     g.strokeStyle='rgba(255,224,138,0.95)'; g.lineWidth=1.5; g.setLineDash([3,4]); g.lineDashOffset=-((RS.t*3)%1)*7; g.beginPath(); g.moveTo(x0,y0); g.lineTo(x0+dx/L*n,y0+dy/L*n); g.stroke(); g.setLineDash([]); g.lineDashOffset=0; }
+  // the raider's air raid, only as an escort reports it: a launch is an area (a ring, never the ship), what an escort has on radar is a small mark, with no line back to where it came from
+  if(!st.over){
+    for(const m of st.airMarks||[]){ const a=st.t-m.t, al=clamp(1-a/m.life,0,1), x=X(m.x), y=Y(m.z), r=Math.max(10,m.r*k); if(onp(x,y)) jn[5]++;
+      g.fillStyle='rgba(255,107,92,'+(0.07*al+0.02).toFixed(3)+')'; g.beginPath(); g.arc(x,y,r,0,TAU); g.fill();
+      g.strokeStyle='rgba(255,107,92,'+(0.25+0.6*al).toFixed(2)+')'; g.lineWidth=1.5; g.setLineDash([4,5]); g.beginPath(); g.arc(x,y,r,0,TAU); g.stroke(); g.setLineDash([]); keep(x,y,Math.min(r,40)); label('launch area',x+Math.min(r,40)*0.7+4,y-Math.min(r,40)*0.7-4,'rgba(255,107,92,'+(0.4+0.6*al).toFixed(2)+')','left',6,true); }
+    for(const d of st.air||[]){ if(!d.shown||d.fall>0&&d.alt<=1) continue; const x=X(d.x), y=Y(d.z), msl=d.kind==='amsl'; if(onp(x,y)) jn[6]++;
+      g.save(); g.translate(x,y); g.rotate(-d.h); g.fillStyle=msl?'#ff6b5c':'#ffb25c'; g.beginPath(); if(msl){ g.moveTo(8,0); g.lineTo(-5,3.5); g.lineTo(-2,0); g.lineTo(-5,-3.5); } else{ g.moveTo(6,0); g.lineTo(-4,5); g.lineTo(-2,0); g.lineTo(-4,-5); } g.closePath(); g.fill(); g.restore();
+      keep(x,y,7); label(msl?'missile':'attack drone',x+9,y-9,msl?'#ff6b5c':'#ffb25c','left',msl?8:4,true); }
+  }
   // the boat's own track, then the boat
   g.strokeStyle='rgba(230,240,238,0.55)'; g.lineWidth=1.5; g.setLineDash([2,4]); g.beginPath();
   MAP.trail.forEach((q,i)=>{ if(i) g.lineTo(X(q[0]),Y(q[1])); else g.moveTo(X(q[0]),Y(q[1])); }); g.lineTo(bx,by); g.stroke(); g.setLineDash([]);
@@ -6844,7 +7098,7 @@ function tblEnd(e){
   mapC.addEventListener('wheel',e=>{ e.preventDefault(); if(e.timeStamp-wheelT>220){ wheelT=e.timeStamp; mapZoom(e.deltaY>0?1:-1); } },{passive:false}); }
 
 /* ---------- what happens on screen and in the speakers when the simulation reports something ---------- */
-let subK=0, pingSayT=-99, buoySayT=-99, mastSayT=-99, layerSaid=false, shrimpOn=false, shrimpSayT=-99;
+let airSayT=-99, subK=0, pingSayT=-99, buoySayT=-99, mastSayT=-99, layerSaid=false, shrimpOn=false, shrimpSayT=-99;
 // the exercise's prompts name the control the player has in front of them
 const COACH={
   steer:()=>G.table?'Steer for the marker buoy: it is named on the plot. Drag a finger from the boat towards it and let go: the boat turns onto the dashed line.':'Steer for the marker buoy: '+(touchMode()?'slide the left pad sideways.':'A and D turn the boat.')+' The white diamond on the ring shows where it is.',
@@ -6858,7 +7112,7 @@ const OPENING={firstblood:'The frigate is somewhere to the north. Close in quiet
 const OPENING_TABLE={gate:'The exit zone is to the north, past the line the frigate patrols. Both are marked on the plot.',strait:'The high-value ship is coming down the route marked on the plot. Close in below the layer.'};   // on the tabletop the map is already open
 // the Convoy's intelligence report: the flank of the route the escort frigate holds
 const flankOf=st=>{ const m=st.marks.find(k=>k.kind==='route'); return m&&m.esc<0?'north':'south'; };
-const shipName=kind=>kind==='hulk'?'hulk':kind==='mrcv'?'Victory-class combat vessel':kind==='cargo'?'high-value ship':kind==='merchant'?'merchant ship':kind==='fishing'?'fishing boat':kind==='submarine'?'submarine':'frigate';
+const shipName=kind=>kind==='hulk'?'hulk':kind==='mrcv'?'Victory-class combat vessel':kind==='cargo'?'high-value ship':kind==='merchant'?'merchant ship':kind==='fishing'?'fishing boat':kind==='submarine'?'submarine':kind==='raider'?'raider':'frigate';
 // a ship as the captain knows it: by its class once sonar or the periscope has classified it, otherwise only as a ship
 function knownShip(id,neutral){ const c=G.st.contacts.find(q=>q.id===id), k=trackOf(id), cls=(c&&c.cls)||(k&&k.cls), fr=(c&&c.friend)||(k&&k.friend); return cls&&cls!=='bio'?(fr?'a friendly ':NEUTRAL[cls]?'a neutral ':'the ')+shipName(cls):'a ship you have not identified'; }
 function onEvent(e){
@@ -6880,6 +7134,18 @@ function onEvent(e){
     case 'mBreach': { const m=st.missiles.find(q=>q.id===e.id); spentCapsule(e.x,e.z,m?m.h:0); for(let q=0;q<(REDUCED?14:34);q++) lsEmit(x+rnd(-4,4),waterY+rnd(0,8),z+rnd(-4,4),true); } MAP.datums.push({x:e.lx,z:e.lz,t:st.t}); sfxNoise(1.6,900,160,0.3,'launch'); splash(x,z,170,17,2.6); flash(e.x,e.z,2,16,0.5); say('Missile away. They will search where it broke the surface.'+(mQuiet?' Silent running is off.':''),1,5); mQuiet=false; break;
     case 'chaff': flash(e.x,e.z,CH_ALT,20,0.4); if(d<4000&&camera.position.y>=waterY) for(let j=0;j<14;j++){ const f=j/14; puff(lerp(e.sx,e.x,f)-RS.ox,waterY+lerp(12,CH_ALT,f),lerp(e.sz,e.z,f)-RS.oz,0.4,rnd(0.9,1.6)); }      // the rockets' short trail from the ship
       say('They fired decoys.',0,3); break;
+    case 'airLaunch': if(d<9000) sfxNoise(0.7,300,110,0.08*clamp(1-d/9000,0.1,1),'launch'); say('An escort reports a launch beyond the convoy: '+(e.msl?'a missile':'attack drones')+' in the air. The area is marked on the plot.',1,6); break;
+    case 'airSeen': if(st.t-airSayT>25){ airSayT=st.t; say('An escort has '+(e.kind==='amsl'?'a missile':'attack drones')+' on its radar, inbound on the convoy.',1,5); } break;
+    case 'airJam': if(d<4000) sfxTone(420,0.5,0.06*clamp(1-d/4000,0.1,1)); break;
+    case 'airSamFire': if(d<4000) sfxNoise(0.9,700,220,0.12,'launch'); break;
+    case 'airSamEnd': break;
+    case 'airDown':
+      if(e.by==='sea'){ splash(x,z,90,8,2); if(d<3000) sfxNoise(0.6,500,140,0.1*clamp(1-d/3000,0.1,1),'boom'); }
+      else if(e.by!=='ditch'){ airBurst(e.x,e.z,e.alt); if(d<4000) sfxNoise(1.0,160,420,0.24*clamp(1-d/4000,0.08,1),'boom'); }
+      if(e.by!=='ditch'&&st.t-airSayT>12){ airSayT=st.t; say('An escort has brought down '+(e.kind==='amsl'?'a missile':'a drone')+(e.by==='sea'?' by jamming it':e.by==='laser'?' with its laser':e.by==='gun'?' with its gun':' with a defence missile')+'.',0,4); }
+      break;
+    case 'airHit': { const s=st.ships.find(q=>q.id===e.ship); flash(e.x,e.z,6,40,0.8); splash(x,z,200,12,3); for(let j=0;j<6;j++) smokeEmit(x,waterY+rnd(4,10),z); boom(d); if(d<700) SHAKE=Math.max(SHAKE,0.8*(1-d/700));
+      say('The '+(s?shipName(SIM.shownKind(s)):'convoy ship')+' has been struck from the air. It is smoking but still under way.',2,6); } break;
     case 'samFire': if(d<4000) sfxNoise(0.9,700,220,0.12,'launch'); if(e.first) say('Missile engaged by their missile defence.',0,3); break;
     case 'gunFire': if(e.first) say('Missile engaged by their gun.',0,3); break;
     case 'mLock': if(e.again&&e.ship){ const k=trackOf(e.ship); say('Missile locked again: '+(k&&k.cls?CLS[k.cls].toLowerCase():'unknown contact')+'.',1,4); } break;
@@ -6926,6 +7192,7 @@ function onEvent(e){
     case 'contact': { const c=st.contacts.find(q=>q.id===e.ship); if(c&&st.t>2) say('New sonar contact, bearing '+pad3(Math.round(compass(c.brg))%360)+'. Unknown: listen to classify it.',0,4); } break;
     case 'classified':
       if(e.kind==='bio') say(e.by==='sight'?'In sight: '+BIO[e.bio]+'. That contact is sea life. Hold fire.':'Contact classified: Biologic ('+BIO[e.bio]+'). No shaft rate, only '+BIO_SIG[e.bio]+'. Hold fire.',1,5);
+      else if(e.kind==='raider') say('In sight at close range: that "merchant" is a raider. Hostile. A torpedo or a missile puts it out of action; nothing else can.',2,7);
       else if(e.by!=='sight'&&e.kind!=='hulk') say('Contact classified: '+CLS[e.kind]+(e.fr?', a friend. Hold fire.':NEUTRAL[e.kind]?', a neutral. Hold fire.':'.'),1,4.5);
       break;
     // a torpedo among sea life: nothing is shown but white water, and the pod making off
@@ -7045,10 +7312,10 @@ function newGame(seed){
   FC.q.length=0; FC.gap=false; FC.selStart=0; FC.cutTick=-1; FC.resKey=''; setCard(false); setSettings(false);      // a new game starts with the default torpedo settings and nothing open
   DM.blowT=0; DM.sealI=-1; DM.leap=0; DM.smokeT=0; if(DM.open) setDmg(false);
   TB.course=null; TB.drag=null; TB.want=true;
-  SA=SB=snap(); CLK.acc=0; G.sel=0; G.confirmT=0; setWarp(1,true); eyeSet(0); G.overT=-1; G.jump=true; G.drift=0; subK=0; SHAKE=0; pingSayT=-99; buoySayT=-99; mastSayT=-99; layerSaid=false; shrimpOn=false; shrimpSayT=-99;
+  SA=SB=snap(); CLK.acc=0; G.sel=0; G.confirmT=0; setWarp(1,true); eyeSet(0); G.overT=-1; G.jump=true; G.drift=0; subK=0; SHAKE=0; pingSayT=-99; buoySayT=-99; mastSayT=-99; layerSaid=false; shrimpOn=false; shrimpSayT=-99; airSayT=-99;
   G.map=G.scope=G.mastUp=false; mapC.hidden=mapbarEl.hidden=scopeEl.hidden=true; sub.visible=true; MAP.trail.length=0; MAP.lastT=-9; MAP.span=4000; MAP.panX=MAP.panZ=0; MAP.manual=false; MAP.wf.length=0; MAP.wfT=-9; MAP.datums.length=0; mQuiet=false; hold.wl=hold.wr=false; wideView();
   // clear the old picture
-  [SHIPS,HELOS,DRONES,TORPS].forEach(m=>{ m.forEach(dropView); m.clear(); }); clearMissileFx();
+  [SHIPS,HELOS,DRONES,TORPS].forEach(m=>{ m.forEach(dropView); m.clear(); }); clearMissileFx(); clearAirFx();
   [DECV,SONOV].forEach(m=>{ m.forEach(v=>{ scene.remove(v.o); if(v.low) scene.remove(v.low); }); m.clear(); });
   LIFE.v.clear(); LIFE.t0=NaN; LIFE.spouts=LIFE.splashes=0;
   fxLife.fill(0); DROPS.clear(); MIST.clear(); plLife.fill(0); smLife.fill(0); smK.fill(0); wkK.fill(0); wkUsed=0; wakes.visible=false; FIRES.forEach(f=>{ f.visible=false; });
@@ -7340,7 +7607,8 @@ if(TEST){
     get saved(){ return {stars:G.stars,hints:G.hints,patrol:G.patrolBest,best:G.best,storage:G.storage,mission:G.mission}; }, refreshTitle:refreshTitle,
     get fxJ(){ return {missiles:MSLS.size,flames:Array.from(MSLS.values()).filter(v=>v.fl.visible).length,capsules:Array.from(MSLS.values()).filter(v=>v.c.visible).length,bodies:Array.from(MSLS.values()).filter(v=>v.o.visible).length,spent:SPENT.filter(c=>c.t>=0).length,column:lsOn>0?lsLife.reduce((a,l)=>a+(l>0),0):0,shots:JFX.shots,tracers:JFX.tracers,clouds:JFX.clouds,flashes:JFX.flashes,datums:MAP.datums.length}; }, setWeapon:setWeapon, setAttack:setAttack, setRoute:setRoute, flash:flash,
     get fxLive(){ let n=0; for(let i=0;i<FXN;i++) if(fxLife[i]>0) n++; return n; },
-    get drawn3(){ return {ships:SHIPS.size,helos:HELOS.size,buoys:SONOV.size,drones:DRONES.size}; },
+    get drawn3(){ return {ships:SHIPS.size,helos:HELOS.size,buoys:SONOV.size,drones:DRONES.size,air:AIRV.size}; },
+    get airFx(){ return {things:AFX.things,tracers:AFX.tracers,lasers:AFX.lasers,shots:AFX.shots,flashes:AFX.flashes,trail:AFX.trail}; },
     // sea life in the picture: each pod with how far it is from the camera and how it is drawn ('hi', 'lo' or not at all), and how many of each shape are drawn
     get life(){ return {pods:G.st.bios.map(b=>{ const v=LIFE.v.get(b.id); return {id:b.id,kind:b.kind,n:b.n,d:v?Math.round(v.d):-1,lod:v?v.lod:'',known:b.known,depth:+b.depth.toFixed(1),scared:b.scareT>0,blows:b.blows}; }),
       whales:LIFE.whale.count,tails:LIFE.tail.count,whalesLo:LIFE.whaleLo.count,dolphins:LIFE.dolphin.count,dolphinsLo:LIFE.dolphinLo.count,fish:LIFE.fish.count,fishMax:FISH_N,spouts:LIFE.spouts,splashes:LIFE.splashes,drops:DROPS.live+MIST.live,

@@ -2477,6 +2477,185 @@ if (want('convoy-rules')) {
   parts.push([liEx <= 10 && liRate <= 0.1, 'loiter, identified: an attack started after its first identification in ' + pct(liRate) + ' of ' + liOk.length + ' seeds (' + liEx + ' excluded; target at most 10%)']);
   check('convoy-rules', parts);
 }
+// The raider (the Convoy plan, PR 1): a disguised ship, the things it sends into the air and the escorts' cheap defence layers. No mission uses any of it yet: every row runs in a world a test puts together
+// (the duel's sea with a convoy, an escort pair and a raider added by hand, the Archer and everything else sent far off).
+if (want('raider')) {
+  const V = SIM.V, parts = [];
+  // the convoy (two merchants, the frigate, the MRCV) sails east; the raider sails ahead of it, 6,000 m off. o.raider: its place (default ahead of the convoy); o.lT: seconds to its first launch
+  const world = (seed, o) => { o = o || {}; const sim = createSim({ mission: 'duel', seed }), st = sim.state, api = sim.api, p = st.player;
+    for (const q of st.ships) { q.x = 80000 + q.id * 500; q.z = -80000; q.wp = [{ x: q.x + 1e5, z: q.z }]; q.wi = 0; }
+    for (const b of st.bios) { b.x = b.hx = b.tx = -60000; b.z = b.hz = b.tz = 60000; } for (const h of st.helos) { h.x = 90000; h.z = 90000; }
+    api.friend(); p.x = 40000; p.z = 40000; p.speed = 0; p.depth = 60;
+    const wp = [{ x: 40000, z: 0 }], put = (kind, x, z) => api.addShip({ kind, convoy: true, x, z, h: 0, wp });
+    const w = { sim, st, api, p, ev: [], m1: put('merchant', 0, 0), m2: put('merchant', 0, 300), f: put('frigate', 200, -500), r: put('mrcv', -200, 500),
+      rd: api.addShip({ kind: 'raider', x: o.raider ? o.raider[0] : 6000, z: o.raider ? o.raider[1] : 0, h: 0, wp, lT: o.lT === undefined ? 1 : o.lT }) };
+    w.f.wp = wp; w.f.wi = 0; w.arch = st.ships.find(q => q.kind === 'submarine');
+    w.step = inp => { sim.step(STEP, inp || { throttle: 0, depthCmd: 60 }); for (const e of sim.events) w.ev.push(e); sim.events.length = 0; };
+    w.run = (n, f, inp) => { for (let i = 0; i < n && !st.over; i++) { if (f && f(i) === false) return false; w.step(inp); } return true; };
+    return w; };
+  // a NaN anywhere in a state (JSON would print it as null, so walk the numbers)
+  const hasNaN = o => typeof o === 'number' ? Number.isNaN(o) : o && typeof o === 'object' ? Object.values(o).some(hasNaN) : false;
+  const ofType = (w, t) => w.ev.filter(e => e.type === t), A = V.air, kinds = {};
+  const keep = (o, f) => { const old = JSON.parse(JSON.stringify(o)); try { return f(); } finally { for (const k of Object.keys(old)) o[k] = old[k]; } };
+  // 0. what the raider is
+  { const w = world(3), r = w.rd, keys = Object.keys(w.m1).sort().join(), rk = Object.keys(r).sort().join();
+    parts.push([r.kind === 'raider' && r.like === 'merchant' && r.hp === 1 && r.max === 1 && !r.neutral && !r.convoy && r.sam === undefined && r.cm === 0 && r.tubeCd === 15,
+      'addShip makes a raider and never a frigate: kind ' + r.kind + ', looks like ' + r.like + ', ' + r.hp + ' hit point, not neutral, not of the convoy, no defence missiles, no noisemakers']);
+    parts.push([!Object.keys(w.m1).includes('like') && !Object.keys(w.f).includes('like') && !Object.keys(w.m1).includes('lT') && !Object.keys(w.f).includes('airHits') && !('air' in w.st) && !('airShots' in w.st) && keys.length > 20,
+      'no other ship carries a raider key (a convoy merchant\'s ' + keys.split(',').length + ' keys have no like, lT or rev), and the world has no air list until something is put in the air (' + Object.keys(w.st).includes('air') + ')']);
+    // the model on the page: the raider has a shape and a model of its own, so the drawing code cannot hand it a frigate's
+    const shape = /SHIP_SHAPE=\{[^;]*raider:\{bow:/.test(html), detail = /kind==='raider'\?raiderDetail\(true\)/.test(html), own = /function raiderDetail\(/.test(html) && /raider:'Raider'/.test(html) && /kind==='raider'\?'raider'/.test(html);
+    parts.push([shape && detail && own, 'the page draws a raider with a model of its own: a ship shape for it (' + shape + '), a detailed model builder (' + detail + '), its class word and ship name (' + own + ')']); }
+  // 1. it launches at a convoy ship in reach, never into the boat's missile list, and stops when it is put out of action; what is in the air flies on
+  { const w = world(3), ids = new Set(), seenKinds = new Set(); let msl = 0, bad = 0, byBad = 0;
+    const note = () => { if (w.st.missiles.length) msl++; for (const d of w.st.air || []) { ids.add(d.id); seenKinds.add(d.kind); const T = w.st.ships.find(q => q.id === d.tgt); if (!T || !T.convoy || d.by !== w.rd.id) bad++; } };
+    w.run(30 * 100, () => { note(); });
+    const launched = ids.size, n0 = w.rd.n, was = (w.st.air || []).map(d => d.id), x0 = (w.st.air || []).map(d => d.x);
+    w.rd.out = true; w.rd.hp = 0; const before = ids.size; w.step(); note(); const stillFlying = (w.st.air || []).filter(d => was.includes(d.id)), moved = stillFlying.filter(d => x0[was.indexOf(d.id)] !== d.x).length;
+    w.run(30 * 120, () => { note(); }); w.run(1);
+    const launchEv = ofType(w, 'airLaunch'), after = ids.size - before;
+    parts.push([launched >= 6 && launched <= 40 && bad === 0 && msl === 0 && n0 >= 3 && launchEv.length === n0 && seenKinds.has('drone') && seenKinds.has('amsl'),
+      'in 100 s the raider launched ' + n0 + ' times (' + launched + ' things in the air, drones and missiles), every one sent at a convoy ship and none in the boat\'s missile list (' + msl + ' steps with one); each launch was reported as an area (' + launchEv.length + ' reports)']);
+    parts.push([after === 0 && stillFlying.length > 0 && moved === stillFlying.length, 'put out of action it launches nothing more (' + after + ' new things in 120 s), and the ' + stillFlying.length + ' already in the air flew on (' + moved + ' of them moved)']);
+    const none = world(3, { raider: [20000, 0] }); none.run(30 * 60);
+    parts.push([!none.st.air && none.rd.n === 0, 'with no convoy ship within its reach (' + V.raider.reach + ' m) it launches nothing in 60 s (' + (none.rd.n) + ' launches)']);
+    const full = world(3); full.run(30 * 5); for (let i = 0; i < V.raider.cap; i++) full.api.addAir('drone', 9000 + i * 10, 9000, full.m1.id, 0); for (const q of full.st.air) q.seen = false; full.rd.lT = 0; const nf = full.st.air.length, n1 = full.rd.n; full.step();
+    parts.push([full.st.air.length === nf && full.rd.n === n1, 'with ' + nf + ' things already in the air (the cap is ' + V.raider.cap + ') it does not launch']);
+    // one place left is not room for a wave of drones: the whole launch must fit under the cap
+    const most = world(3); most.run(30 * 5); most.st.air.length = 0; for (let i = 0; i < V.raider.cap - 1; i++) most.api.addAir('drone', 9000 + i * 10, 9000, most.m1.id, 0); for (const q of most.st.air) q.seen = false;
+    most.rd.n = 0; most.rd.lT = 0; const nm = most.st.air.length; most.step();
+    parts.push([V.raider.wave > 1 && most.st.air.length === nm && most.rd.n === 0, 'with ' + nm + ' things in the air and a wave of ' + V.raider.wave + ' due, it waits rather than pass the cap of ' + V.raider.cap + ' (' + most.st.air.length + ' after the step)']); }
+  // 2. each defence layer brings down drones, alone (the others switched off for the row and put back)
+  const raid = (layer, seed) => keep(A, () => { const w = world(seed || 5, { lT: 1e9 }); const f = w.f;
+    A.gun.drone = layer === 'gun' ? 0.16 : 0; A.gun.msl = layer === 'gun' ? V.missile.gun.low : 0; A.jam.p = layer === 'jam' ? 0.06 : 0; A.laser.range = layer === 'laser' ? 2200 : 0; if (layer !== 'all') f.sam = 0;
+    const drones = []; for (let i = 0; i < 6; i++) drones.push(w.api.addAir('drone', 4000 + i * 80, -300 + i * 120, w.m1.id, 0));
+    const hp = w.st.ships.filter(q => q.convoy).map(q => q.hp + ':' + q.speed.toFixed(2)); w.run(30 * 130);
+    const by = {}; for (const e of ofType(w, 'airDown')) by[e.by] = (by[e.by] || 0) + 1;
+    return { w, by, jam: ofType(w, 'airJam').length, hits: ofType(w, 'airHit').length, left: (w.st.air || []).length }; });
+  { const g = raid('gun'), j = raid('jam'), l = raid('laser'), n = raid('none');
+    parts.push([(g.by.gun || 0) >= 5 && !g.by.sea && !g.by.laser && !g.by.sam, 'the gun alone brings down ' + (g.by.gun || 0) + ' of 6 drones (' + g.hits + ' reached a ship)']);
+    parts.push([(j.by.sea || 0) >= 5 && j.jam >= 5 && !j.by.gun && !j.by.laser, 'jamming alone makes ' + j.jam + ' of 6 drones lose their way and fall into the sea (' + (j.by.sea || 0) + ' fell; ' + j.hits + ' reached a ship)']);
+    parts.push([(l.by.laser || 0) >= 4 && !l.by.gun && !l.by.sea, 'the laser alone burns ' + (l.by.laser || 0) + ' of 6 drones, one at a time (' + l.hits + ' reached a ship)']);
+    parts.push([n.hits === 6 && Object.keys(n.by).length === 0 && n.left === 0, 'with every layer off all 6 drones strike (' + n.hits + ' air hits) and none is brought down']); }
+  // the laser takes one drone at a time: at no step does one escort hold more than one drone
+  { const w = world(5, { lT: 1e9 }); keep(A, () => { A.gun.drone = 0; A.jam.p = 0; for (let i = 0; i < 8; i++) w.api.addAir('drone', 4000 + i * 60, -200 + i * 60, w.m1.id, 0); let worst = 0;
+      w.run(30 * 60, () => { const c = {}; for (const d of w.st.air || []) if (d.laserBy) c[d.laserBy] = (c[d.laserBy] || 0) + 1; worst = Math.max(worst, ...Object.values(c), 0); });
+      parts.push([worst === 1, 'the laser holds one drone at a time on each escort (the most at once: ' + worst + ')']); }); }
+  // an escort put out of action while its laser holds a drone lets go of it, and another escort may take it
+  { const w = world(5, { lT: 1e9 }); keep(A, () => { A.gun.drone = 0; A.jam.p = 0; A.laser.time = 1e9; const d = w.api.addAir('drone', 1500, 0, w.m1.id, 0); d.seen = true; d.at = 0;
+      let held = 0; w.run(30 * 10, () => { if (d.laserBy) { held = d.laserBy; return false; } }); const e = w.st.ships.find(q => q.id === held); if (e) e.out = true; w.run(3);
+      parts.push([!!e && d.laserBy !== held && !!d.laserBy && w.st.ships.find(q => q.id === d.laserBy && !q.out), 'an escort put out of action while its laser holds a drone lets go of it, and the other escort takes it (held by ' + (e && e.kind) + ', now ' + ((w.st.ships.find(q => q.id === d.laserBy) || {}).kind || 'nobody') + ')']); }); }
+  // order: a drone that the gun and the laser could both take within the same second is credited to the gun (the first layer that succeeds ends it)
+  { const w = world(5, { lT: 1e9 }); keep(A, () => { A.gun.drone = 1; A.jam.p = 1; A.laser.time = 0; for (let i = 0; i < 4; i++) w.api.addAir('drone', 1800 + i * 40, -50 + i * 60, w.m1.id, 0);
+      for (const d of w.st.air) { d.seen = true; d.at = 0; } w.st.t = 9.99; w.step(); w.run(60);
+      const by = {}; for (const e of ofType(w, 'airDown')) by[e.by] = (by[e.by] || 0) + 1;
+      parts.push([(by.gun || 0) === 4 && !by.laser && !ofType(w, 'airJam').length, 'with the gun, jamming and the laser all sure to work on the same drones, each is credited to the gun alone (' + JSON.stringify(by) + ', ' + ofType(w, 'airJam').length + ' jammed)']); }); }
+  // 3. defence missiles only ever at a raider missile, from the frigate's own count; the boat's lists are never touched
+  { const w = world(7, { lT: 1e9 }), f = w.f; const sam0 = f.sam; kinds.t = {}; let shotsBad = 0, boat = 0;
+    for (let i = 0; i < 6; i++) { const d = w.api.addAir('drone', 6500 + i * 60, -300 + i * 100, w.m1.id, 0); kinds.t[d.id] = 'drone'; }
+    for (let i = 0; i < 3; i++) { const d = w.api.addAir('amsl', 8500 + i * 400, -200 + i * 200, w.m1.id, 0); kinds.t[d.id] = 'amsl'; }
+    w.run(30 * 100, () => { for (const sh of w.st.airShots || []) if (kinds.t[sh.m] !== 'amsl') shotsBad++; if (w.st.shots.length || w.st.missiles.length) boat++; });
+    const fires = ofType(w, 'airSamFire');
+    parts.push([fires.length >= 1 && shotsBad === 0 && fires.every(e => kinds.t[e.id] === 'amsl') && sam0 - f.sam === fires.length && boat === 0,
+      'in a raid of 6 drones and 3 missiles the frigate fired ' + fires.length + ' defence missile(s), every one at a raider missile, none at a drone; its count fell from ' + sam0 + ' to ' + f.sam + '; the boat\'s missile and defence lists stayed empty']);
+    const d2 = world(7, { lT: 1e9 }); for (let i = 0; i < 10; i++) d2.api.addAir('drone', 5000 + i * 60, -300 + i * 70, d2.m1.id, 0); const s2 = d2.f.sam; d2.run(30 * 90);
+    parts.push([ofType(d2, 'airSamFire').length === 0 && d2.f.sam === s2 && !d2.st.airShots, 'against 10 drones alone the frigate fired no defence missile (' + d2.f.sam + ' of ' + s2 + ' left)']); }
+  // 4. air damage is a record of its own: it never changes hit points or speed. The raid world and a twin without a raid keep every convoy ship's numbers equal at every step.
+  { const A1 = world(9, { lT: 1 }), B1 = world(9, { lT: 1e9 }); let diff = 0, steps = 0, first = '';
+    keep(A, () => { A.gun.drone = 0; A.gun.msl = 0; A.jam.p = 0; A.laser.range = 0; A1.f.sam = 0; B1.f.sam = 0;
+      const row = w => JSON.stringify(w.st.ships.filter(q => q.convoy).map(q => { const o = Object.assign({}, q); delete o.airHits; return o; }));
+      for (let i = 0; i < 30 * 200; i++) { A1.step(); B1.step(); steps++; if (row(A1) !== row(B1)) { diff++; if (!first) first = 't ' + A1.st.t.toFixed(1); } } });
+    const hitsOn = ofType(A1, 'airHit'), marked = A1.st.ships.filter(q => q.airHits > 0);
+    parts.push([hitsOn.length >= 5 && marked.length >= 1 && diff === 0 && A1.st.ships.filter(q => q.convoy).every(q => q.hp === q.max && !q.out),
+      'with every layer off, ' + hitsOn.length + ' strikes marked ' + marked.length + ' convoy ship(s) air-damaged (' + marked.map(q => q.kind + ' ' + q.airHits).join(', ') + '); in ' + steps + ' steps every convoy ship\'s hit points, speed, position and course matched the twin with no raid exactly (' + diff + ' differences' + (first ? ', first at ' + first : '') + '); none was put out of action']);
+    parts.push([!B1.st.ships.some(q => 'airHits' in q), 'a ship never struck from the air carries no air-damage record']); }
+  // 5. sound never classifies the raider beyond merchant; a close look through the periscope reveals it
+  { const w = world(11, { lT: 1e9, raider: [0, 3000] }), p = w.p, r = w.rd; r.speed = 0; r.wp = []; let leak = 0, cls = new Set(), idAt = -1;
+    const hold = dx => { r.x = 0; r.z = 3000; p.x = r.x + dx; p.z = r.z; p.depth = V.periscope; p.speed = 0; p.h = Math.PI; };
+    const look = () => { const txt = JSON.stringify([w.st.contacts, w.st.tracks, w.ev]); if (/raider/.test(txt) && !r.rev) leak++; for (const c of w.st.contacts) if (c.id === r.id && c.cls) cls.add(c.cls); };
+    // 1. listening only, mast down, 3,000 m off, for ten minutes
+    for (let i = 0; i < 30 * 600; i++) { hold(3000); w.step({ throttle: 0, depthCmd: V.periscope, mast: false }); look(); if (idAt < 0 && r.ident >= 1) idAt = w.st.t; }
+    const listened = { ident: r.ident, rev: r.rev, cls: [...cls].join('/') };
+    // 2. the mast up at 3,500 m: in sight, classified a merchant by sight, but not revealed
+    for (let i = 0; i < 30 * 40; i++) { hold(3500); w.step({ throttle: 0, depthCmd: V.periscope, mast: true }); look(); }
+    const far = { rev: r.rev, sighted: r.sighted, cls: [...cls].join('/'), kinds: ofType(w, 'sighted').concat(ofType(w, 'classified')).map(e => e.kind).join() };
+    // 3. the mast up at 1,500 m: revealed
+    const n0 = w.ev.length; for (let i = 0; i < 30 * 12; i++) { hold(1500); w.step({ throttle: 0, depthCmd: V.periscope, mast: true }); look(); }
+    const c3 = w.st.contacts.find(c => c.id === r.id), k3 = w.st.tracks.find(k => k.id === r.id), cl = w.ev.slice(n0).filter(e => e.type === 'classified' && e.kind === 'raider');
+    parts.push([listened.ident >= 1 && listened.cls === 'merchant' && !listened.rev && idAt > 0, 'listening for ten minutes from 3,000 m, the raider is classified (after ' + idAt.toFixed(0) + ' s) as a ' + listened.cls + ' and never as more (revealed: ' + listened.rev + ')']);
+    parts.push([!far.rev && far.sighted && !/raider/.test(far.kinds) && far.cls === 'merchant', 'seen through the periscope from 3,500 m it is still only a merchant (sighted ' + far.sighted + ', revealed ' + far.rev + ', classes heard ' + far.cls + ')']);
+    parts.push([r.rev && c3 && c3.cls === 'raider' && k3 && k3.cls === 'raider' && cl.length === 1, 'a look within ' + V.raider.reveal + ' m (here 1,500 m) reveals it: its contact and track are now a raider, announced once (' + cl.length + ')']);
+    // a first look from inside the reveal range: the sighting itself names the raider, never a merchant first
+    { const v = world(11, { lT: 1e9, raider: [0, 3000] }), q = v.rd, pp = v.p; q.speed = 0; q.wp = [];
+      for (let i = 0; i < 30 * 8; i++) { q.x = 0; q.z = 3000; pp.x = 1500; pp.z = 3000; pp.depth = V.periscope; pp.speed = 0; pp.h = Math.PI; v.step({ throttle: 0, depthCmd: V.periscope, mast: true }); }
+      const sg = ofType(v, 'sighted').filter(e => e.ship === q.id).map(e => e.kind);
+      parts.push([q.rev && sg.length === 1 && sg[0] === 'raider', 'a first look from 1,500 m reveals it before the sighting is announced, so the sighting names it a raider (' + sg.join() + ')']); }
+    parts.push([leak === 0, 'before the look, no contact, track or event of the whole run (about ' + Math.round(w.ev.length) + ' events) says "raider" (' + leak + ' steps that did)']); }
+  // 6. a hit on an unrevealed raider brings no neutral penalty: a torpedo, and one of the boat\'s missiles
+  { const sim = createSim({ mission: 'firstblood', seed: 4 }), st = sim.state, p = st.player;
+    for (const q of st.ships) { q.x = 60000; q.z = 60000; q.wp = [{ x: 160000, z: 60000 }]; q.wi = 0; } for (const h of st.helos) h.fuel = 1e9;
+    const r = sim.api.addShip({ kind: 'raider', x: 0, z: -3000, h: 0, wp: [], lT: 1e9 }); r.speed = 0; let hit = null, was = null; p.x = 0; p.z = r.z + 600; p.h = Math.PI / 2;
+    for (let i = 0; i < 30 * 120 && !hit; i++) { r.x = 0; r.z = -3000; r.speed = 0; if (st.t < 0.1) was = { rev: r.rev, ident: r.ident }; sim.step(STEP, { throttle: 0, depthCmd: 20, fire: st.t > 1 && st.t < 1.2 }); for (const e of sim.events) if (e.type === 'hit') hit = e; sim.events.length = 0; }
+    parts.push([hit && hit.kind === 'raider' && !hit.neutral && r.out && st.stats.neutral === 0 && st.stats.hits === 1 && !r.scored && !was.rev && !st.over,
+      'one torpedo of the boat\'s puts an unrevealed raider out of action (hit points ' + (hit ? hit.hp : '?') + '); no neutral ship counted (' + st.stats.neutral + '), the hit counted for the boat (' + st.stats.hits + '), the mission goes on']);
+    const w = mWorld(5, { plain: true, range: 5000, weapon: 1 }), t = w.tgt; Object.assign(t, { kind: 'raider', like: 'merchant', rev: false, hp: 1, max: 1, lT: 1e9, n: 0 }); w.load('MMMMMMMM'); w.exact(); const ids = w.fire(1); w.run(90);
+    const mh = w.ev.find(e => e.type === 'hit');
+    parts.push([ids[0] > 0 && mh && mh.weapon === 'missile' && mh.kind === 'raider' && !mh.neutral && t.out && w.st.stats.neutral === 0, 'one missile of the boat\'s puts it out of action as well (' + (mh ? 'hit ' + mh.where : 'no hit') + '; neutral ships counted ' + w.st.stats.neutral + ')']); }
+  // 7. only the boat's weapons ever strike it: an Archer's torpedo that runs through its hull passes by, the boat's own torpedo on the same run hits
+  { const run = side => { const w = world(2, { lT: 1e9, raider: [0, -3000] }), st = w.st, r = w.rd; r.speed = 0; r.wp = []; const a = w.arch;
+      const t = { id: 880001, side, phase: 'search', x: -400, z: -3000, depth: V.torp.depth, alt: 0, h: 0, speed: V.torp.speed, vy: 0, run: 1000, st: 0, life: 90, target: 0, pod: 0, spin: 1, wire: false, lock: 0, bait: 0, seen: [], tx: 0, tz: 0,
+        launch: 1, enable: V.torp.enable, max: 1e9, deep: false, climbAt: 0, pat: 0, aimed: false, gyro: 0, aimRun: 1e9, base: 0, sw: 1, circ: 0, circled: false, patOn: false, again: 0, rej: [], from: 0, pref: false, goto: false, transT: 0 };
+      if (side) t.owner = a.id; st.torps.push(t); w.run(30 * 30, () => { r.x = 0; r.z = -3000; r.speed = 0; }); return { out: r.out, hp: r.hp }; };
+    const foe = run(1), mine = run(0); parts.push([!foe.out && foe.hp === 1 && mine.out, 'an Archer\'s torpedo runs through the raider\'s hull and does nothing (out of action: ' + foe.out + '); the boat\'s torpedo on the same run puts it out of action (' + mine.out + ')']); }
+  // 8. bad input and half-finished work
+  { const w = world(6, { lT: 1e9 }); keep(A, () => { A.gun.drone = 0; A.jam.p = 0; A.laser.range = 0; w.f.sam = 0;
+      const d = w.api.addAir('drone', 3000, 0, w.m2.id, 0), m = w.api.addAir('amsl', 3500, 200, w.m2.id, 0); w.run(5);
+      w.m2.out = true; w.run(3); const re = w.st.air.map(q => q.tgt), ok = re.length === 2 && re.every(t => { const T = w.st.ships.find(q => q.id === t); return T && T.convoy && !T.out; });
+      parts.push([ok, 'a target gone (a convoy merchant put out of action): what was sent at it picks the nearest convoy ship still in action (' + re.map(t => (w.st.ships.find(q => q.id === t) || {}).kind).join(', ') + ')']);
+      for (const q of w.st.ships) if (q.convoy) q.out = true; w.run(3); const ev = ofType(w, 'airDown').filter(e => e.by === 'ditch');
+      parts.push([ev.length === 2 && !w.st.air.length && !hasNaN(w.st), 'with no convoy ship left in action, what is in the air ditches (' + ev.length + ' ditched, ' + w.st.air.length + ' left, no NaN in the state)']); }); }
+  { const w = world(6, { lT: 1 }); w.run(30 * 40); const air = w.st.air || [], n = air.length; w.api.end('win', 'test'); const pos = JSON.stringify(air.map(d => [d.x, d.z])), hits = w.st.ships.map(q => q.airHits || 0).join(); w.run(30 * 30, null, { throttle: 0, depthCmd: 60 });
+    const nowPos = JSON.stringify((w.st.air || []).map(d => [d.x, d.z])), nowHits = w.st.ships.map(q => q.airHits || 0).join();
+    parts.push([n > 0 && w.st.over && pos === nowPos && hits === nowHits, 'the mission ending mid-raid stops everything in the air (' + n + ' in the air at the end: none moved, struck or was shot down in the 30 s after)']); }
+  // 9. the MRCV's jamming: a launch gap stretched within V.raider.jamR of the MRCV, not beyond
+  { const count = (near, seed) => { const w = world(seed, { lT: 1 }); w.r.x = w.rd.x + (near ? -3000 : -6500); w.r.z = w.rd.z; w.r.speed = 0; w.r.wp = [{ x: 1e6, z: 0 }]; w.f.x = w.rd.x - 6000; w.f.z = w.rd.z - 400; w.f.wp = [{ x: 1e6, z: 0 }]; w.f.speed = 0;
+      w.run(30 * 400, () => { if (w.st.air) w.st.air.length = 0; w.rd.x = 6000; w.rd.z = 0; w.rd.speed = 0; w.rd.wp = []; w.m1.x = 3000; w.m1.z = 0; w.m1.speed = 0; w.m1.wp = [{ x: 1e6, z: 0 }]; w.m2.x = 3000; w.m2.z = 300; w.m2.speed = 0; w.m2.wp = [{ x: 1e6, z: 0 }]; w.r.x = w.rd.x + (near ? -3000 : -6500); w.r.z = 0; w.f.x = w.rd.x - 6000; });
+      return w.rd.n; };
+    let a = 0, b = 0; for (let s = 1; s <= 6; s++) { a += count(true, s); b += count(false, s); }
+    parts.push([a > 0 && b / a > 1.8 && b / a < 3.2, 'an MRCV within ' + V.raider.jamR + ' m stretches the raider\'s launch gap: ' + a + ' launches in 6 runs of 400 s with it near, ' + b + ' with it far (' + (b / a).toFixed(1) + ' times; the set stretch is ' + V.raider.jamK + ')']); }
+  // 10. the captain's view in the state: a thing is reported only once an escort sees it, and a launch is an area, never the ship
+  { const w = world(8, { lT: 1 }); for (const q of [w.f, w.r]) { q.x = -90000; q.z = 20000; q.speed = 0; q.wp = [{ x: -1e6, z: 20000 }]; }
+    // a convoy merchant stays in the raider's reach, so it really launches; only the escorts are far away
+    w.run(30 * 60, () => { w.m1.x = w.rd.x - 3000; w.m1.z = w.rd.z; w.m1.speed = 0; w.m1.wp = [{ x: 1e6, z: w.rd.z }]; });
+    parts.push([w.rd.n > 0 && !(w.st.airMarks && w.st.airMarks.length) && !ofType(w, 'airLaunch').length, 'a launch no escort is within ' + V.raider.area.see + ' m of is never reported (' + w.rd.n + ' launches, ' + ofType(w, 'airLaunch').length + ' reports)']);
+    // the raid itself, watched step by step: what reaches the captain never leads back to the raider
+    const v = world(8, { lT: 1 }); let minMark = 1e9, minShown = 1e9, shownFar = 1e9, shownSeen = 0, seenFar = 1e9, evIdx = 0, evSeen = 0, evFar = 1e9;
+    v.run(30 * 90, () => {
+      const rd = v.rd; for (const m of v.st.airMarks || []) minMark = Math.min(minMark, Math.hypot(m.x - rd.x, m.z - rd.z));
+      for (const d of v.st.air || []) { if (d.shown) { shownSeen++; minShown = Math.min(minShown, Math.hypot(d.x - rd.x, d.z - rd.z)); shownFar = Math.min(shownFar, Math.hypot(d.x - d.x0, d.z - d.z0)); if (!d.seen) shownFar = -1; } }
+      for (; evIdx < v.ev.length; evIdx++) { const e = v.ev[evIdx]; if (e.type !== 'airSeen') continue; evSeen++; const d = (v.st.air || []).find(q => q.id === e.id); if (d) evFar = Math.min(evFar, Math.hypot(d.x - d.x0, d.z - d.z0)); }
+    });
+    const L = ofType(v, 'airLaunch'), seenAir = (v.st.air || []).filter(d => d.seen).length, shownAir = (v.st.air || []).filter(d => d.shown).length, mm = v.st.airMarks || [];
+    parts.push([L.length >= 2 && L.every(e => e.r === V.raider.area.r) && !L.some(e => 'ship' in e || 'id' in e) && mm.length >= 1, 'launches reach the captain as an area ' + V.raider.area.r + ' m wide with no ship named (' + L.length + ' reports, ' + mm.length + ' still on the plot; ' + seenAir + ' of ' + (v.st.air || []).length + ' things in the air reported by an escort, ' + shownAir + ' shown)']);
+    parts.push([minMark >= V.raider.area.off * V.raider.area.lo - V.raider.speed * V.raider.area.life && minMark >= 140 && V.raider.area.off * V.raider.area.lo - 5.5 * V.raider.area.life >= 140 && shownSeen > 0 && minShown >= 140,
+      'over 90 s, at every step, no launch-area centre lies within 140 m of the raider (the nearest was ' + minMark.toFixed(0) + ' m: the centre is at least ' + V.raider.area.off * V.raider.area.lo + ' m off at launch and the raider moves ' + (5.5 * V.raider.area.life).toFixed(0) + ' m in the ' + V.raider.area.life + ' s it lasts), and no shown thing in the air is within 140 m of it (' + minShown.toFixed(0) + ' m over ' + shownSeen + ' shown steps)']);
+    parts.push([V.air.shown >= 1500 && evSeen >= 1 && evFar >= V.air.shown - 1 && shownFar >= V.air.shown - 1,
+      'nothing in the air is shown (on the plot, or reported to the captain as seen) until it is ' + V.air.shown + ' m from where it was launched: ' + evSeen + ' reports, the first at ' + evFar.toFixed(0) + ' m, and every shown thing at least ' + shownFar.toFixed(0) + ' m out, each also reported by an escort']);
+    // a thing seen by an escort but still close to its launch is not shown
+    const near = world(8, { lT: 1e9 }), nd = near.api.addAir('drone', near.f.x + 3000, near.f.z, near.m1.id, near.rd.id); near.run(30 * 3);
+    parts.push([nd.seen === true && nd.shown === false && !ofType(near, 'airSeen').length, 'an escort has a drone on radar 3 s after it was launched 3,000 m from the frigate, and it is not shown (seen ' + nd.seen + ', shown ' + nd.shown + ', ' + ofType(near, 'airSeen').length + ' reports)']); }
+  // 11. fuel: a thing in the air that never reaches its target ditches, and its place is free again
+  keep(A, () => { const w = world(5, { lT: 1e9 }); A.gun.drone = 0; A.gun.msl = 0; A.jam.p = 0; A.laser.range = 0; w.f.sam = 0; const T = w.m1;
+    const turn = (A.msl.speed / 1.2), ms = [];       // a missile at 210 m/s turns no tighter than this circle (m): a ship inside it can be circled, never struck
+    for (let i = 0; i < V.raider.cap; i++) { const d = w.api.addAir('amsl', T.x - 40, T.z + 120, T.id, w.rd.id); d.h = SIM.wrap(SIM.bearing(d.x, d.z, T.x, T.z) + Math.PI / 2); ms.push(d); }
+    const run = n => w.run(n, () => { T.speed = 0; for (const q of [w.m2, w.f, w.r]) q.speed = 0; });
+    run(30 * 10); const alive10 = (w.st.air || []).length, full = w.st.air && w.st.air.length >= V.raider.cap, lock = w.rd.n; w.rd.lT = 0; w.step(); const blocked = w.rd.n === lock; w.rd.lT = 1e9;
+    run(30 * (A.msl.fuel + 5)); const gone = !w.st.air || w.st.air.length === 0, ditched = ofType(w, 'airDown').filter(e => e.by === 'ditch').length, hits = ofType(w, 'airHit').length;
+    w.rd.lT = 0; run(1); const launched = w.rd.n > lock;
+    parts.push([full && alive10 === V.raider.cap && blocked && gone && ditched === V.raider.cap && hits === 0 && launched,
+      V.raider.cap + ' missiles sent at a ship from a place inside their turn circle (' + turn.toFixed(0) + ' m) circle it without a strike: still ' + alive10 + ' in the air after 10 s, the raider held at the cap (' + (blocked ? 'no launch' : 'launched') + '); within the fuel of ' + A.msl.fuel + ' s all ' + ditched + ' ditched (' + hits + ' strikes) and the air is empty (' + gone + '), so the raider launches again (' + launched + ')']); });
+  check('raider', parts, parts.length + ' rules hold');
+}
 if (mLines.length) { console.log('Missile balance over 200 seeds (the fixed scene of section 5; every layer counted together):'); for (const l of mLines) console.log(l); }
 if (table.length && mRandom.mFire !== undefined) { const q = k => mRandom[k] || 0;
   console.log('Missiles in the 1,200 random games of the six missions (the scripted players fire torpedoes only): ' + q('mFire') + ' launched; they ended as hit ' + q('m:hit') + ', shot down ' + (q('m:sam') + q('m:gun')) + ' (' + q('m:sam') + ' by a defence missile, ' + q('m:gun')
