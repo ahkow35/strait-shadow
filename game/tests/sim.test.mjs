@@ -2646,6 +2646,15 @@ if (want('convoy-rules')) {
   parts.push([eng.engT > 60 && eng.quietT > 60 && engRate < quietRate, 'balance: engaged escorts search less: ' + engRate.toFixed(2) + ' pings and sorties a minute over ' + (eng.engT / 60).toFixed(0) + ' min engaged against ' + quietRate.toFixed(2) + ' over ' + (eng.quietT / 60).toFixed(0) + ' min not, across the sensible hunter\'s 40 seeds']);
   parts.push([idl.every(r => r.over && r.result === 'lose'), 'balance: an idle boat loses in every one of 40 seeds (' + idl.filter(r => r.result !== 'lose').length + ' not lost)']);
   parts.push([mon.steps > 1e6 && mon.sunkByAir === 0 && mon.samAtDrone === 0 && mon.airHits > 0 && mon.sams > 0, 'across every game and world of this check (' + (mon.steps / 1e6).toFixed(1) + ' million steps): no convoy ship lost hit points to a drone or a missile (' + mon.sunkByAir + ' of ' + mon.airHits + ' air strikes), and no defence missile was fired at a drone (' + mon.samAtDrone + ' of ' + mon.sams + ')']);
+  // the MRCV hears a torpedo near it, the torpedo goes, and a later torpedo is heard too (it used to keep the first one's warning for the rest of the game)
+  { const w = world(5), st = w.st, m = mrcvOf(st); clearAway(w);
+    const T0 = { side: 1, phase: 'search', depth: V.torp.depth, alt: 0, h: 0, speed: 0, vy: 0, run: 1000, st: 0, life: 900, target: 0, pod: 0, spin: 1, wire: false, lock: 0, bait: 0, tx: 0, tz: 0,
+      launch: 1, enable: V.torp.enable, max: 1e9, deep: false, climbAt: 0, pat: 0, aimed: false, gyro: 0, aimRun: 1e9, base: 0, sw: 1, circ: 0, circled: false, patOn: false, again: 0, from: 0, pref: false, goto: false, transT: 0 };
+    const heard = id => { const t = Object.assign({}, T0, { id, seen: [], rej: [] }); st.torps.push(t); let at = -1;
+      go(w, 30 * 20, i => { t.x = m.x + 600; t.z = m.z + 600; t.speed = 0; if (at < 0 && m.threat === id) at = i; });
+      const k = st.torps.indexOf(t); if (k >= 0) st.torps.splice(k, 1); return at >= 0; };
+    const first = heard(880101); go(w, 30 * 5); const cleared = !m.threat, second = heard(880102);
+    parts.push([first && cleared && second, 'the MRCV hears a torpedo near it, drops the warning once that torpedo is gone, and hears the next one too (first heard: ' + first + ', warning cleared: ' + cleared + ', second heard: ' + second + ')']); }
   check('convoy-rules', parts);
 }
 // The raider (the Convoy plan, PR 1): a disguised ship, the things it sends into the air and the escorts' cheap defence layers. No mission uses any of it yet: every row runs in a world a test puts together
