@@ -3474,6 +3474,15 @@ function createSim(opts){
         if(L<DR.gap){ const k=(DR.gap+1)/(L||1); if(L>0){ b.x=a.x+dx*k; b.z=a.z+dz*k; } else b.x=a.x+DR.gap+1; }
       }
     }
+    // pushing one drone clear of a second can bring it back too near a third, so a pair can still be too near after the passes. Then, lowest slot first, a drone still too near one of the lower slots
+    // goes straight on, away from that one, by the gap plus its farthest distance from any of them: that clears all of them. The lower slots are settled by then and do not move again.
+    const sd=st.drones.filter(d=>d.kind==='sdrone').sort((p,q)=>p.slot-q.slot);
+    for(const b of sd){
+      const low=sd.filter(a=>a.ship===b.ship&&a.slot<b.slot), a=low.find(q=>Math.hypot(b.x-q.x,b.z-q.z)<DR.gap);
+      if(!a) continue;
+      const L=Math.hypot(b.x-a.x,b.z-a.z), ux=L>0?(b.x-a.x)/L:1, uz=L>0?(b.z-a.z)/L:0, far=Math.max(...low.map(q=>Math.hypot(b.x-q.x,b.z-q.z)));
+      b.x+=ux*(DR.gap+1+far); b.z+=uz*(DR.gap+1+far);
+    }
   }
 
   /* ---------- helicopter ---------- */
