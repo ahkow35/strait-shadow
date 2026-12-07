@@ -3190,6 +3190,7 @@ function createSim(opts){
     if(s.kind==='submarine'){ stepSub(s,dt); return; }
     if(s.kind==='hulk'){ if(s.out) s.outT+=dt; return; }
     if(s.kind==='raider'){ stepRaider(s,dt); return; }
+    if(s.kind==='mrcv'&&s.threat&&!torpById(s.threat)) s.threat=0;      // the torpedo the MRCV heard is gone: it listens for the next one
     if(s.out){ s.outT+=dt; s.speed*=Math.exp(-dt*0.3); s.mode='out'; }
     else if(s.neutral||(s.convoy&&s.kind==='merchant')){
       // neutral traffic holds its route: a fishing boat goes round and round its patch, a merchant carries straight on. A hit slows it. The convoy's merchants do the same at the convoy's speed.
