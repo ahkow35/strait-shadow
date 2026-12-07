@@ -5890,7 +5890,7 @@ const MSLS=new Map(), MSL_PUFFS=8;      // at most so many smoke puffs a frame f
 const CAP_GEO=(function(){
   const parts=[tf(new T.CylinderGeometry(0.34,0.34,4.6,12),at(0,0,0,0,0,HALF))];
   const nose=new T.SphereGeometry(0.34,12,8); nose.scale(1.5,1,1); parts.push(tf(nose,at(2.3,0,0)));
-  const tail=new T.CylinderGeometry(0.34,0.26,0.3,12); parts.push(tf(tail,at(-2.45,0,0,0,0,HALF)));
+  const tail=new T.CylinderGeometry(0.26,0.34,0.3,12);      // turned a quarter turn, its top (the first radius) points aft: narrow at the very end, full width where it meets the body parts.push(tf(tail,at(-2.45,0,0,0,0,HALF)));
   for(let k=0;k<2;k++) parts.push(tf(new T.BoxGeometry(0.7,1.4,0.04),at(-2.0,0,0,k*HALF+PI/4,0,0)));
   return mergeGeos(parts);
 })();
