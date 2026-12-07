@@ -2343,6 +2343,13 @@ if (want('friendly')) {
     let before = 1e9; for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) before = Math.min(before, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z));
     idle(w, 1); let after = 1e9; for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) after = Math.min(after, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z));
     parts.push([sd.length === 3 && before < 100 && after >= V.drone.gap, 'three surface drones put ' + before.toFixed(0) + ' m apart are pushed to at least ' + after.toFixed(0) + ' m apart by one step (limit ' + V.drone.gap + ')']); }
+  // two layouts the four pushing passes alone leave too near (slots 0, 1, 2, metres from a point beside the MRCV): one found by a random search, where they leave a pair 741 m apart,
+  // and slot 2 on the line between the other two with no room there, where it is pushed back and forth for ever
+  for (const [name, lay] of [['searched', [[2309, 1971], [120, 2360], [1183, 2172]]], ['in line', [[0, 0], [2900, 0], [1450, 0]]]]) {
+    const w = world(), st = w.st, sd = st.drones.filter(d => d.kind === 'sdrone' && d.ship === w.m.id).sort((p, q) => p.slot - q.slot), bx = w.m.x + 2000, bz = w.m.z + 500;
+    sd.forEach((d, i) => { d.x = bx + lay[i][0]; d.z = bz + lay[i][1]; d.speed = 0; });
+    idle(w, 1); let after = 1e9; for (let a = 0; a < sd.length; a++) for (let b = a + 1; b < sd.length; b++) after = Math.min(after, Math.hypot(sd[a].x - sd[b].x, sd[a].z - sd[b].z));
+    parts.push([sd.length === 3 && after >= V.drone.gap, 'three surface drones laid out ' + name + ' are at least ' + after.toFixed(0) + ' m apart after one step (limit ' + V.drone.gap + ')']); }
   // reach: the farthest distance at which a hull sonar ever hears a boat 60 m down, ten times over at every step of 25 m, for a frigate and for a surface drone
   const reach = (kind) => { const w = world(), st = w.st, P = w.sim.pictures, s = { id: 9, kind, x: 0, z: 0, h: 0, speed: 0, depth: 0, threat: 1, ship: kind === 'sdrone' ? w.m.id : undefined };
     const q = { x: 0, z: 0, depth: 60, noise: 1, below: false, mast: false, expo: 0, mask: 0 }; let far = 0, quiet = 0;
