@@ -156,14 +156,24 @@ function trainee() {
     return inp;
   };
 }
-// Through the Gate. Goes under the layer, keeps off the shoals that would push it back up, waits south of the patrol line until the frigate
-// has passed, and crosses astern of it. The frigate's place and direction come from its pings, which the boat hears and the map shows;
-// the two ends of its patrol line are marked on the map.
-function sneak() {
-  const mem = { lastTorp: 0, decoyT: -99, f: null, dir: 0, side: 0 };
+// Which side of the layer a frigate's towed sonar was last heard on (true: above), from the pings on screen; null until one with a side has been heard.
+// mode 'deep' or 'shallow' does not listen: it always takes the sonar to be above, or below. The boat belongs on the other side.
+const listener = mode => { let up = mode === 'deep' ? true : mode === 'shallow' ? false : null;
+  return st => { if (!mode) for (const h of st.heard) if (h.up !== undefined) up = h.up; return up; }; };
+// just above the layer: where the boat goes when the sonar is below it
+const overLayer = st => st.layer - 10;
+// A player with its depth taken from the side listened for: `below` is its own depth under the layer. Running from a torpedo keeps the depth it always used.
+const sided = (make, below, mode) => seed => { const inner = make(seed), ear = listener(mode);
+  return st => { const inp = inner(st), up = ear(st); if (up === null || strongest(st, 'torp')) return inp; inp.depthCmd = up ? below(st) : overLayer(st); return overShoals(st, inp); }; };
+// Through the Gate. Gets to the side of the layer the frigate's sonar is not on (under it until a ping says otherwise), keeps off the shoals that would push it
+// up, waits south of the patrol line until the frigate has passed, and crosses astern of it. The frigate's place and direction come from its pings, which the
+// boat hears and the map shows; the two ends of its patrol line are marked on the map.
+function sneak(seed, mode) {
+  const mem = { lastTorp: 0, decoyT: -99, f: null, dir: 0, side: 0 }, ear = listener(mode);
   return st => {
     const p = st.player, inp = blank(), exit = mark(st, 'exit'), line = mark(st, 'patrol'), torp = strongest(st, 'torp');
-    inp.throttle = 2; inp.depthCmd = Math.min(st.layer + 45, 150);
+    const up = ear(st), hid = up === null ? p.below : (p.depth > st.layer) === up;      // hid: the layer is between the boat and the sonar
+    inp.throttle = 2; inp.depthCmd = up === false ? overLayer(st) : Math.min(st.layer + 45, 150);
     const ping = st.heard[st.heard.length - 1];
     if (ping && (!mem.f || ping.t > mem.f.t)) { if (mem.f && Math.abs(ping.x - mem.f.x) > 20) mem.dir = Math.sign(ping.x - mem.f.x); mem.f = { x: ping.x, z: ping.z, t: ping.t }; }
     const lo = Math.min(line.x, line.x2), hi = Math.max(line.x, line.x2), lz = line.z + (line.z2 - line.z) * clamp((p.x - line.x) / (line.x2 - line.x), 0, 1);
@@ -174,20 +184,20 @@ function sneak() {
     if (south > -450 && st.enemy.level < 2) {
       let safe = false;
       if (mem.f && mem.dir && st.t - mem.f.t < 30) {
-        const v = p.below ? 7 : 5, t1 = Math.max(0, south - 450) / v, t2 = (south + 450) / v;
+        const v = hid ? 7 : 5, t1 = Math.max(0, south - 450) / v, t2 = (south + 450) / v;
         safe = true; for (let s = t1; s <= t2; s += 5) if (Math.abs(p.x - ahead(s)) < 550) safe = false;
       }
-      if (safe || south < 380) { tx = p.x; tz = lz - 700; if (p.below) inp.throttle = 3; }       // clear: cross now, briskly once under the layer
+      if (safe || south < 380) { tx = p.x; tz = lz - 700; if (hid) inp.throttle = 3; }       // clear: cross now, briskly once the layer is between
       else if (south < 700) { tx = p.x - mem.dir * 400; tz = p.z + 60; inp.throttle = 1; }           // wait: loiter south of the line, drifting astern of the frigate
       else { tx = p.x; tz = lz + 650; }                                                               // close up to the waiting line
-    } else if (south < -900 && p.below) inp.throttle = 3;
+    } else if (south < -900 && hid) inp.throttle = 3;
     let h = bearing(p.x, p.z, tx, tz);
     // steer round any shoal that would lift the boat above the layer
     const clear = a => { for (const d of [150, 300, 450]) { const x = p.x + Math.cos(a) * d, z = p.z - Math.sin(a) * d; for (const s of st.bed.shoals) { const need = s.h / Math.max(5, 125 - st.layer); if (need > 1 && Math.hypot(x - s.x, z - s.z) < s.r * Math.sqrt(Math.log(need)) + 80) return false; } } return true; };
     if (!clear(h)) { let best = null; for (const o of [0.3, 0.6, 0.9, 1.2, 1.5, 1.9]) { for (const sg of mem.side ? [mem.side] : [1, -1]) if (!best && clear(h + sg * o)) best = sg * o; if (best) break; } if (best) { mem.side = Math.sign(best); h += best; } } else mem.side = 0;
     if (st.enemy.level >= 3 && st.t - mem.decoyT > 20) { mem.decoyT = st.t; inp.decoy = true; }
     steer(inp, p, h);
-    if (st.enemy.level >= 3 && mem.f) { steer(inp, p, bearing(mem.f.x, mem.f.z, p.x, p.z)); inp.throttle = 3; inp.depthCmd = 150; }   // caught: open the range
+    if (st.enemy.level >= 3 && mem.f) { steer(inp, p, bearing(mem.f.x, mem.f.z, p.x, p.z)); inp.throttle = 3; if (up !== false) inp.depthCmd = 150; }   // caught: open the range
     if (torp) evade(st, inp, torp, mem, true);
     return inp;
   };
@@ -414,7 +424,11 @@ function convoyRaiderFirst() {
   };
 }
 // Free Patrol. The First Blood attack, repeated on whichever frigate is loudest.
-const PLAYERS = { shakedown: trainee, gate: sneak, firstblood: attacker(), hunted: survivor, strait: raider, patrol: attacker(), duel: stalker(), convoy: convoyHunter() };
+// the First Blood, Hunted and Strait Shadow players, each listening for the sonar's side (mode 'deep': always under the layer)
+const sidedFor = { firstblood: mode => sided(attacker(), st => st.layer + 30, mode), hunted: mode => sided(survivor, () => 160, mode), strait: mode => sided(raider, st => Math.min(st.layer + 30, 140), mode) };
+const PLAYERS = { shakedown: trainee, gate: sneak, firstblood: sidedFor.firstblood(), hunted: sidedFor.hunted(), strait: sidedFor.strait(), patrol: attacker(), duel: stalker(), convoy: convoyHunter() };
+// hold the sonar of every enemy frigate on one side of the layer (up: above it), in place and with no wait run up; to be called before each step
+const holdSonar = (st, up) => { for (const s of st.ships) if (s.kind === 'frigate' && !s.convoy) s.tow = { up, mv: 0, miss: 0 }; };
 
 /* ---------- runner ---------- */
 function finite(o, path, bad) {
@@ -547,12 +561,13 @@ if (want('balance')) {
   const shots = mk => { let f = 0, h = 0, w = 0; for (let i = 0; i < 100; i++) { const r = run(id, 1300 + i, mk); f += r.stats.fired; h += r.stats.hits; if (r.result === 'win') w++; } return { per: h / Math.max(1, f), win: w / 100 }; };
   const held = shots(hunter({ wire: 'steer' })), cut = shots(hunter({ wire: 'cut' }));
   parts.push([held.per >= cut.per + 0.15 && held.win > cut.win, 'hits per torpedo: wire held ' + pct(held.per) + ', cut ' + pct(cut.per)]);
-  // layer: the frigate's own sonar against a boat crossing its line at Slow just above or just below the layer (Through the Gate, where the
-  // helicopter starts on deck), and the helicopter's dipping sonar against a boat that pinged once and then creeps just above or below it
-  const cross = off => rate(100, i => run('gate', 1500 + i, () => st => { const inp = blank(), ex = mark(st, 'exit'); inp.throttle = 1; inp.depthCmd = st.layer + off; steer(inp, st.player, bearing(st.player.x, st.player.z, ex.x, ex.z)); return inp; }, { seconds: 420 }).maxLevel >= 3);
+  // layer: the frigate's own sonar, held on one side of the layer and then the other, against a boat crossing its line at Slow just above or just below it
+  // (Through the Gate, where the helicopter starts on deck), and the helicopter's dipping sonar against a boat that pinged once and then creeps just above or below it
+  const cross = (up, off) => rate(100, i => run('gate', 1500 + i, () => st => { holdSonar(st, up); const inp = blank(), ex = mark(st, 'exit'); inp.throttle = 1; inp.depthCmd = st.layer + off; steer(inp, st.player, bearing(st.player.x, st.player.z, ex.x, ex.z)); return inp; }, { seconds: 420 }).maxLevel >= 3);
   const dips = off => { let close = 0, fix = 0; for (let i = 0; i < 100; i++) { const sim = createSim({ mission: id, seed: 1700 + i }), st = sim.state; for (let n = 0; n < 9000 && !st.over; n++) { const inp = blank(), f0 = st.enemy.fixAge; inp.throttle = 1; inp.depthCmd = st.layer + off; inp.ping = st.t > 2 && st.t < 3; inp.silent = st.t > 3; sim.step(STEP, inp); for (const e of sim.events) if (e.type === 'ping' && e.src === 'dip' && e.d < 650) { close++; if (st.enemy.fixAge < f0 && st.enemy.fixAge < 0.1) fix++; } sim.events.length = 0; } } return fix / Math.max(1, close); };
-  const hullUp = cross(-12), hullDown = cross(12), dipUp = dips(-12), dipDown = dips(12);
-  parts.push([hullUp >= hullDown + 0.2 && dipDown >= 0.5 && dipDown >= 0.7 * dipUp, 'frigate tracks a crossing above the layer ' + pct(hullUp) + ', below ' + pct(hullDown) + '; dipping sonar fixes ' + pct(dipUp) + ', ' + pct(dipDown)]);
+  const upUp = cross(true, -12), upDown = cross(true, 12), downDown = cross(false, 12), downUp = cross(false, -12), dipUp = dips(-12), dipDown = dips(12);
+  parts.push([upUp >= upDown + 0.2 && downDown >= downUp + 0.2, 'sonar above the layer: the frigate tracks a crossing above it ' + pct(upUp) + ', below ' + pct(upDown) + '; sonar below: below ' + pct(downDown) + ', above ' + pct(downUp)]);
+  parts.push([dipDown >= 0.5 && dipDown >= 0.7 * dipUp, 'dipping sonar fixes a boat above the layer ' + pct(dipUp) + ', below ' + pct(dipDown)]);
   // search: the boat is put 4 km from the frigate (staged), pings once or not at all, then creeps away silent. Does the frigate come over 1 km closer to that spot within 3 minutes?
   const closes = ping => rate(100, i => { const sim = createSim({ mission: id, seed: 1900 + i }), st = sim.state, s = st.ships[0], p = st.player; p.x = s.x + 4000; p.z = s.z; const x0 = p.x, z0 = p.z; let dmin = 4000; for (let n = 0; n < 5400 && !st.over; n++) { const inp = blank(); inp.throttle = 1; inp.depthCmd = 160; inp.silent = st.t > 3; inp.ping = ping && st.t > 2 && st.t < 3; sim.step(STEP, inp); sim.events.length = 0; dmin = Math.min(dmin, Math.hypot(s.x - x0, s.z - z0)); } return dmin < 3000; });
   const drawn = closes(true), undrawn = closes(false);
@@ -562,6 +577,156 @@ if (want('balance')) {
   const quick = seen(3), long = seen(20);
   parts.push([quick <= 0.12 && long >= 0.5, 'mast seen in a 3 s look ' + pct(quick) + ', 20 s ' + pct(long)]);
   check('balance', parts, parts.length + ' measured rules hold (-v lists them)');
+}
+// The frigate's towed sonar (the towed sonar plan, PR 1). Each rule is staged in First Blood with the helicopter and the shoals taken away, the frigate held in
+// one place at a set speed and the boat put where the rule needs it. A rule that could come out differently on the two sides is run from both.
+if (want('towed')) {
+  const V = SIM.V, T = V.tow, parts = [], SIDES = [true, false], side = up => up ? 'above' : 'below';
+  const both = f => SIDES.map(f), all = (a, f) => a.every(f);
+  const blankPic = () => ({ base: 0, level: 0, x: 0, z: 0, err: 0, age: 0, fixAge: 0, cues: 0 });
+  // w.v: the frigate's speed; w.d: how far east of it the boat is held; w.depth: the boat's depth; w.hunt: whether its side has an area to search, 3 km east of it
+  const stage = (up, o) => { o = o || {}; const sim = createSim({ mission: 'firstblood', seed: o.seed || 3 }), st = sim.state, p = st.player, s = st.ships.find(q => q.kind === 'frigate');
+    st.bed.shoals.length = 0; st.helos.length = 0; if (up !== null) s.tow = { up, mv: 0, miss: 0 };
+    const w = { sim, st, p, s, X: s.x, Z: s.z, v: 5, d: 30000, depth: up === false ? st.layer + 10 : st.layer - 10, hunt: true, ev: [] };
+    w.step = inp => { s.x = w.X; s.z = w.Z; s.speed = w.v; p.x = w.X + w.d; p.z = w.Z; p.depth = p.depthCmd = w.depth; p.speed = 0; p.vd = 0;
+      const e = st.enemy; if (w.hunt) { e.base = Math.max(e.base, 2); e.x = w.X + 3000; e.z = w.Z; e.err = 400; e.age = 0; } else e.base = e.level = 0;
+      sim.step(STEP, Object.assign({ throttle: 0, depthCmd: w.depth }, inp)); const got = sim.events.slice(); w.ev.push(...got); sim.events.length = 0; return got; };
+    w.run = (secs, each) => { for (let i = 0; i < Math.round(secs * 30); i++) { w.step(); if (each) each(i); } };
+    // seconds of running until f is true, or -1
+    w.until = (max, f) => { for (let i = 1; i <= Math.round(max * 30); i++) { w.step(); if (f()) return i * STEP; } return -1; };
+    w.pings = () => w.ev.filter(e => e.type === 'ping' && e.src === 'ship' && e.id === s.id).length;
+    // a shoal under the frigate that leaves this much water below the layer
+    w.shoal = room => { st.bed.shoals.length = 0; st.bed.shoals.push({ x: w.X, z: w.Z, r: 800, h: sim.seabed(w.X, w.Z) - (st.layer + room) }); };
+    return w; };
+  // of so many listening passes by a ship's own sensors, how many pick the boat up: the boat d metres off, `off` round from the bow, with noise 1
+  const heard = (w, s, d, off, below, n) => { const p = w.p; p.x = s.x + Math.cos(s.h + off) * d; p.z = s.z - Math.sin(s.h + off) * d; p.depth = 30; p.below = below; p.noise = 1; p.mask = 0; p.mast = false;
+    let k = 0; for (let i = 0; i < n; i++) { const tr = blankPic(); w.sim.pictures.shipSense(s, tr, false, d, 1); if (tr.base) k++; } return k; };
+
+  { const r = both(up => { const quiet = (v, mv) => { const w = stage(up); w.v = v; if (mv) w.s.tow.mv = mv; w.run(T.move - 0.2); return w.pings(); };
+      const c = stage(up); c.s.tow.mv = T.move; c.run(T.move + 2);
+      return { sprint: quiet(13, 0), flee: quiet(14, 0), changing: quiet(5, T.move), working: quiet(11, 0), after: c.pings(), flipped: c.s.tow.up === !up && c.s.tow.mv === 0 }; });
+    parts.push([all(r, q => q.sprint === 0 && q.flee === 0 && q.changing === 0 && q.working > 0 && q.after > 0 && q.flipped), 'no ping at 13 or 14 m/s or while changing depth, from either side (pings sprinting/fleeing/changing: ' + r.map(q => q.sprint + '/' + q.flee + '/' + q.changing).join(', ') + '; at 11 m/s ' + r.map(q => q.working).join(', ') + '; after the change ' + r.map(q => q.after).join(', ') + ')']); }
+  { // listening reach, noise 1: the full reach is V.sonar.hull, so a tenth of it is 320 m whatever the speed
+    const tenth = V.sonar.hull * T.deaf;
+    const r = both(up => { const w = stage(up), s = w.s; const at = (v, mv, d) => { s.speed = v; s.tow.mv = mv; return heard(w, s, d, 0, !up, 1000); };
+      const deaf = [[13, 0], [14, 0], [11.6, 0], [0, 10]].map(([v, mv]) => [at(v, mv, tenth - 20), at(v, mv, tenth + 5)]);
+      return { deaf, near: at(11, 0, tenth + 20), far: at(11, 0, V.sonar.hull * (1.15 - 0.065 * 11) + 5) }; });
+    parts.push([all(r, q => all(q.deaf, d => d[0] > 0 && d[1] === 0) && q.near > 0 && q.far === 0), 'too fast or changing depth, listening reaches ' + tenth.toFixed(0) + ' m, a tenth of the basic reach (heard at ' + (tenth - 20) + ' m and not at ' + (tenth + 5) + ' m: ' + r.map(q => q.deaf.map(d => d[0] + '/' + d[1]).join(' ')).join(', ') + '); at 11 m/s today\'s reach for the speed (' + r.map(q => q.near + '/' + q.far).join(', ') + ')']); }
+  { // across the layer: listening keeps the share V.layer.hull, whichever side the sonar is on
+    const full = V.sonar.hull * (1.15 - 0.065 * 5), r = both(up => { const w = stage(up), s = w.s; s.speed = 5;
+      return [heard(w, s, full * V.layer.hull - 40, 0, up, 1000), heard(w, s, full * V.layer.hull + 5, 0, up, 1000), heard(w, s, full * V.layer.hull + 60, 0, !up, 1000)]; });
+    parts.push([all(r, q => q[0] > 0 && q[1] === 0 && q[2] > 0), 'across the layer from the sonar listening reaches ' + pct(V.layer.hull) + ' as far, both ways up (inside, outside, and the same range on the sonar\'s side: ' + r.map(q => q.join('/')).join(', ') + ')']); }
+  { const r = both(up => { const w = stage(up), s = w.s; s.speed = 5; const d = V.sonar.hull * (1.15 - 0.065 * 5) * 0.5; return [heard(w, s, d, 0, !up, 1000), heard(w, s, d, PI, !up, 1000)]; });
+    const w = stage(true), s = w.s, d = V.sonar.hull * (1.15 - 0.065 * 5) * 0.5; s.speed = 5;
+    const old = ['frigate', 'mrcv'].map(kind => { const f = Object.assign({}, s, { kind, convoy: true, tow: undefined }); return [heard(w, f, d, 0, false, 1000), heard(w, f, d, PI, false, 1000)]; });
+    parts.push([all(r, q => q[0] > 100 && q[1] > q[0] * 0.8) && all(old, q => q[0] > 100 && q[1] === 0), 'a boat astern of an enemy frigate is heard as well as one ahead (ahead/astern ' + r.map(q => q.join('/')).join(', ') + '); the friendly frigate and the MRCV are still deaf there (' + old.map(q => q.join('/')).join(', ') + ')']); }
+  { const r = both(up => { const w = stage(up); w.v = 13; w.run(30); const before = w.pings(); w.v = 5; const slow = w.until(3, () => w.pings() > before);
+      const c = stage(up); c.s.tow.mv = T.move; c.until(T.move + 2, () => c.s.tow.mv === 0); const n = c.pings(); const after = n ? 0 : c.until(3, () => c.pings() > 0);
+      return { before, slow, after }; });
+    parts.push([all(r, q => q.before === 0 && q.slow >= 0 && q.slow <= 1 && q.after >= 0 && q.after <= 1), 'the due ping waits and goes out within 1 s of the ship slowing (' + r.map(q => q.slow.toFixed(2) + ' s').join(', ') + ') or of a change ending (' + r.map(q => q.after.toFixed(2) + ' s').join(', ') + ')']); }
+  { let up = 0; const N = 400; for (let seed = 1; seed <= N; seed++) { const sim = createSim({ mission: 'firstblood', seed }), s = sim.state.ships.find(q => q.kind === 'frigate'); sim.step(STEP, {}); if (s.tow && s.tow.up) up++; }
+    parts.push([up >= 0.4 * N && up <= 0.6 * N, 'the starting side over ' + N + ' seeds: above ' + pct(up / N) + ', below ' + pct(1 - up / N) + ' (40 to 60%)']); }
+  { // the same games with an unheard boat deep and shallow: the sides chosen, second by second, are the same
+    let same = 0, least = 99; const starts = { true: 0, false: 0 };
+    for (let seed = 1; seed <= 12; seed++) { const trace = depth => { const w = stage(null, { seed }); w.depth = depth; let t = '', n = 0, was = 0;
+        w.run(300, i => { const q = w.s.tow; if (q.mv > 0 && !was) n++; was = q.mv > 0; if (i % 30 === 0) t += (q.up ? 'a' : 'b') + (q.mv > 0 ? '*' : ''); }); return { t, n }; };
+      const a = trace(20), b = trace(150); starts[a.t[0] === 'a']++; if (a.t === b.t) same++; least = Math.min(least, a.n); }
+    parts.push([same === 12 && least >= 2 && starts.true > 0 && starts.false > 0, 'the choice of side is the same for an unheard boat at 20 m and at 150 m (' + same + ' of 12 games of 300 s; each changed side at least ' + least + ' times; ' + starts.true + ' started above, ' + starts.false + ' below)']); }
+  { const r = both(up => { const w = stage(up); const wait = w.until(60, () => w.s.tow.mv > 0), during = w.s.tow.up === up, took = w.until(60, () => w.s.tow.mv === 0);
+      const done = w.s.tow.up === !up && w.s.tow.miss === 0, again = w.until(60, () => w.s.tow.mv > 0);
+      const d = stage(up); d.v = 13; d.run(100); const deaf = d.s.tow.miss === 0 && d.s.tow.mv === 0;
+      const n = stage(up); n.hunt = false; n.run(200); const idle = n.s.tow.up === up && n.s.tow.mv === 0 && n.s.tow.miss === 0;
+      const e = stage(up); e.run(30); const had = e.s.tow.miss; e.hunt = false; e.step(); const ended = e.s.tow.miss;
+      return { wait, took, during, done, again, deaf, idle, had, ended }; });
+    parts.push([all(r, q => Math.abs(q.wait - T.wait) < 0.2 && Math.abs(q.took - T.move) < 0.2 && q.during && q.done && Math.abs(q.again - T.wait) < 0.2), 'hunting and finding nothing it changes after ' + r.map(q => q.wait.toFixed(1)).join(', ') + ' s, the change takes ' + r.map(q => q.took.toFixed(1)).join(', ') + ' s with the old side until it is done, and the next comes ' + r.map(q => q.again.toFixed(1)).join(', ') + ' s later']);
+    parts.push([all(r, q => q.deaf && q.idle && q.had > 25 && q.ended === 0), '100 s too fast counts for nothing, 200 s with nothing to hunt keeps the side, and the hunt ending restarts the count (from ' + r.map(q => q.had.toFixed(0)).join(', ') + ' to ' + r.map(q => q.ended.toFixed(0)).join(', ') + ')']); }
+  { // what restarts the 40 seconds. Each is brought about after 20 s of counting; the ship's own ping is stopped unless it is the thing tried
+    const count = up => { const w = stage(up); w.run(20); return w; };
+    const listen = both(up => { const w = count(up); w.d = 60; w.s.pingT = 1e9; const had = w.s.tow.miss, n = w.pings(); return { had, t: w.until(12, () => w.s.tow.miss < 1.5), pings: w.pings() - n }; });
+    const echo = both(up => { const run = ping => { const w = count(up); w.d = 900; if (!ping) w.s.pingT = 1e9; const n = w.pings(); const t = w.until(15, () => { w.s.pingT = ping ? Math.min(w.s.pingT, 2) : 1e9; return w.s.tow.miss < 1; }); return { t, pings: w.pings() - n }; }; return { on: run(true), off: run(false) }; });
+    // a launch: the boat across the layer and 900 m off, out of the listening reach even with the noise of the tube
+    const launch = (up, v, d) => { let n = 0, reset = 0, missed = 0, kept = 0;
+      for (let seed = 1; seed <= 12; seed++) { const w = stage(up, { seed }); w.run(20); w.s.pingT = 1e9; w.v = v; w.d = d; w.depth = up ? w.st.layer + 10 : w.st.layer - 10; const had = w.s.tow.miss; w.step({ fire: true });
+        if (w.s.fleeT > 0) { n++; if (w.s.tow.miss < 0.1) reset++; } else { missed++; if (w.s.tow.miss >= had) kept++; } } return { n, reset, missed, kept }; };
+    const work = both(up => launch(up, 5, 900)), sprint = both(up => launch(up, 13, 300)), close = both(up => launch(up, 13, 100));
+    parts.push([all(listen, q => q.had > 19 && q.t >= 0 && q.pings === 0), 'the count restarts when its own listening finds the boat (' + listen.map(q => q.had.toFixed(0) + ' s, restarted in ' + q.t.toFixed(1)).join(', ') + ' s)']);
+    parts.push([all(echo, q => q.on.t >= 0 && q.on.pings > 0 && q.off.t < 0), 'when its own ping is plotted on the boat (900 m off, out of listening reach: restarted in ' + echo.map(q => q.on.t.toFixed(1)).join(', ') + ' s after ' + echo.map(q => q.on.pings).join(', ') + ' ping(s); with no ping ' + echo.map(q => q.off.t < 0 ? 'not' : 'RESTARTED').join(', ') + ')']);
+    parts.push([all(work, q => q.n > 0 && q.reset === q.n && q.kept === q.missed), 'and when it hears the boat\'s launch (' + work.map(q => q.reset + ' of ' + q.n + ' heard at 900 m').join(', ') + ')']);
+    parts.push([all(sprint, q => q.n === 0) && all(close, q => q.n > 0 && q.reset === q.n), 'a sprinting frigate hears a launch only from very close (at 300 m ' + sprint.map(q => q.n + ' of 12').join(', ') + '; at 100 m ' + close.map(q => q.n + ' of 12').join(', ') + ')']); }
+  { // what does not restart it: every step is watched, and the count (put back to 10 whenever it nears 30, so that no change comes) must never fall
+    const watch = (up, set, each, seen) => { const w = stage(up); set(w); w.run(1); let n = 0, fell = 0;
+      for (let i = 0; i < 400 * 30 && n < 5; i++) { if (w.s.tow.miss > 30) w.s.tow.miss = 10; each(w); const had = w.s.tow.miss, got = w.step(w.inp); if (seen(w, got)) n++; if (w.s.tow.miss < had) fell++; } return { n, fell }; };
+    const fixed = w => w.st.enemy.fixAge < 0.05;
+    const cases = {
+      mast: up => watch(up, w => { w.d = 2000; w.depth = 9; w.inp = { mast: true }; }, w => { w.s.pingT = 1e9; }, (w, got) => got.some(e => e.type === 'mastSeen')),
+      radar: up => watch(up, w => { w.d = 3000; w.depth = 0; }, w => { w.s.pingT = 1e9; }, fixed),
+      torpedo: up => watch(up, w => { w.inp = { fire: true }; w.step(w.inp); w.inp = {}; }, w => { w.s.pingT = 1e9; w.s.threat = 0; for (const t of w.st.torps) { t.x = w.X + 600; t.z = w.Z; t.life = 90; t.run = 0; } }, (w, got) => got.some(e => e.type === 'shipEvade')),
+      noisemaker: up => watch(up, w => { w.st.decoys.push({ id: 990001, side: 0, x: w.X + 400, z: w.Z, depth: 20, life: 1e9 }); }, w => { w.s.pingT = 1e9; w.st.enemy.x = 0; }, w => Math.abs(w.st.enemy.x - w.X - 400) <= 80),
+      'the boat\'s own ping': up => watch(up, w => { w.d = 3000; w.inp = {}; }, w => { w.s.pingT = 1e9; w.p.pingCd = 0; w.inp = { ping: w.st.tick % 60 === 0 }; }, fixed)
+    };
+    const got = Object.keys(cases).map(k => ({ k, r: both(cases[k]) }));
+    parts.push([all(got, q => all(q.r, x => x.n >= 3 && x.fell === 0)), 'the count does not restart for ' + got.map(q => q.k + ' (' + q.r.map(x => x.n + ' times, fell ' + x.fell).join('; ') + ')').join(', ')]); }
+  { // an echo off a noisemaker: the boat 1,500 m off with its noisemaker 300 m beyond it, out of the noisemaker's pull on the listening
+    const r = both(up => { let boat = 0, decoy = 0, bad = 0;
+      const w = stage(up); w.d = 1500; w.st.decoys.push({ id: 990002, side: 0, x: w.X + 1800, z: w.Z, depth: 20, life: 1e9 });
+      for (let i = 0; i < 900 * 30 && (boat < 3 || decoy < 3); i++) { if (w.s.tow.miss > 30) w.s.tow.miss = 10; w.s.pingT = Math.min(w.s.pingT, 2); const had = w.s.tow.miss; w.step(); const e = w.st.enemy;
+        if (e.fixAge >= 0.05) continue;
+        if (Math.abs(e.x - w.X - 1500) < 80) { boat++; if (w.s.tow.miss >= 1) bad++; } else if (Math.abs(e.x - w.X - 1800) < 80) { decoy++; if (w.s.tow.miss < had) bad++; } }
+      return { boat, decoy, bad }; });
+    parts.push([all(r, q => q.boat >= 3 && q.decoy >= 3 && q.bad === 0), 'an echo off a noisemaker does not restart it, the boat\'s own echo does (' + r.map(q => q.boat + ' on the boat, ' + q.decoy + ' on the noisemaker, ' + q.bad + ' wrong').join('; ') + ')']); }
+  { // a noisemaker draws a sprinting frigate less
+    const lured = (up, v) => { const w = stage(up); w.v = v; w.st.decoys.push({ id: 990003, side: 0, x: w.X + 600, z: w.Z, depth: 20, life: 1e9 }); let n = 0;
+      w.run(60, () => { w.s.pingT = 1e9; if (Math.abs(w.st.enemy.x - w.X - 600) <= 80) n++; }); return n; };
+    const r = both(up => [lured(up, 5), lured(up, 13)]);
+    parts.push([all(r, q => q[0] > 0 && q[1] === 0), 'a noisemaker 600 m off pulls a working frigate and not a sprinting one (steps pulled ' + r.map(q => q.join('/')).join(', ') + ')']); }
+  { // shoals. No room below the layer: up it comes, and stays until there is room and the wait has run out without a find
+    const r = both(up => { const w = stage(up); w.shoal(0); w.hunt = false; w.run(T.move + 1); const raised = w.s.tow.up && w.s.tow.mv === 0;
+      w.hunt = true; let moved = 0; w.run(150, () => { if (w.s.tow.mv > 0) moved++; }); w.st.bed.shoals.length = 0; const lower = w.until(2, () => w.s.tow.mv > 0), down = w.until(T.move + 1, () => w.s.tow.mv === 0) >= 0 && !w.s.tow.up;
+      const n = stage(true); n.shoal(0); n.run(100); n.hunt = false; n.step(); n.st.bed.shoals.length = 0; let stirred = 0; n.run(100, () => { if (n.s.tow.mv > 0) stirred++; });
+      const early = stage(true); early.shoal(0); early.run(20); early.st.bed.shoals.length = 0; const rest = early.until(60, () => early.s.tow.mv > 0);
+      return { raised, moved, lower, down, stirred, rest }; });
+    parts.push([all(r, q => q.raised && q.moved === 0 && q.lower >= 0 && q.lower < 0.1 && q.down), 'over a shoal the sonar is raised and not lowered (from either side: raised ' + r.map(q => q.raised).join(', ') + ', changes begun there in 150 s of hunting ' + r.map(q => q.moved).join(', ') + '); with the wait run out it goes down ' + r.map(q => q.lower.toFixed(2)).join(', ') + ' s after there is room']);
+    parts.push([all(r, q => q.stirred === 0 && Math.abs(q.rest - (T.wait - 20)) < 0.2), 'with nothing to hunt it stays up when room returns, and with 20 s of the wait run it goes down ' + r.map(q => q.rest.toFixed(1)).join(', ') + ' s later']);
+    const edge = [-0.5, 0.5].map(d => { const w = stage(false); w.hunt = false; w.shoal(T.room + d); w.step(); return w.s.tow.mv > 0; });
+    const mid = stage(true); mid.until(60, () => mid.s.tow.mv > 0); mid.run(T.move / 2); mid.shoal(0); const fin = mid.until(T.move, () => mid.s.tow.mv === 0), wasDown = !mid.s.tow.up; mid.step(); const back = mid.s.tow.mv > 0; mid.run(T.move + 1);
+    parts.push([T.below < T.room && edge[0] && !edge[1], 'room is ' + T.room + ' m of water below the layer (half a metre less raises it: ' + edge[0] + '; half a metre more does not: ' + !edge[1] + '), and the sonar hangs ' + T.below + ' m below']);
+    parts.push([fin >= 0 && Math.abs(fin - T.move / 2) < 0.2 && wasDown && back && mid.s.tow.up, 'a shoal reached half way down: the change finishes (' + fin.toFixed(1) + ' s more, below ' + wasDown + ') and the sonar comes up again (' + mid.s.tow.up + ')']); }
+  { const r = both(up => ['out', 'removed'].map(how => { const w = stage(up); w.s.tow.mv = T.move / 2; if (how === 'out') w.s.out = true; else w.sim.api.removeShip(w.s); w.run(90);
+      return { still: w.s.tow.mv === T.move / 2 && w.s.tow.up === up, pings: w.pings() }; }));
+    parts.push([all(r, q => all(q, x => x.still && x.pings === 0)), 'put out of action or removed half way through a change, it stops changing and never pings again (' + r.map(q => q.map(x => x.still + ' ' + x.pings).join('/')).join(', ') + ')']); }
+  { // what a ping carries: from either side, with the boat above, below and level with the layer
+    const r = both(up => [-10, 10, 0].map(off => { const w = stage(up); w.d = 2000; w.depth = w.st.layer + off; w.until(20, () => w.pings() > 0); const e = w.ev.find(q => q.type === 'ping' && q.src === 'ship'), h = w.st.heard.find(q => q.src === 'ship');
+      return !!e && !!h && e.up === up && e.muffled === ((off > 0) === up) && e.sd === w.st.layer + (up ? -T.above : T.below) && h.up === up && h.ship === w.s.id; }));
+    parts.push([all(r, q => all(q, x => x)), 'a ping from the towed sonar says its side, muffled or clear (level with the layer counts as above) and its depth, and the heard entry its ship and side (' + r.map(q => q.join(' ')).join(', ') + ')']); }
+  { // every other source carries none of it: in the Convoy with its escorts searching, a mission with a helicopter, and with the sonar not fitted
+    const KEYS = ['up', 'muffled', 'sd'], seen = {}; let bad = 0, entries = 0;
+    const listen = (sim, secs, inp, tag) => { const st = sim.state; for (let i = 0; i < secs * 30 && !st.over; i++) { if (st.friend) st.friend.threatened = true; sim.step(STEP, inp(st));
+        for (const e of sim.events) if (e.type === 'ping' && e.src !== 'own') { const k = tag + ' ' + e.src + (e.fr ? ' friendly' : ''); seen[k] = (seen[k] || 0) + 1; if (KEYS.some(q => q in e)) bad++; }
+        sim.events.length = 0; for (const h of st.heard) { entries++; if ('ship' in h || 'up' in h) bad++; } } };
+    for (let seed = 1; seed <= 3; seed++) { const g = createSim({ mission: 'convoy', seed }), st = g.state, f = st.ships.find(q => q.kind === 'frigate'); listen(g, 300, () => { st.player.x = f.x + 2000; st.player.z = f.z; return { depthCmd: 100 }; }, 'convoy'); if (f.tow) bad++; }
+    // a frigate marked a friend's after it is made, as two older checks do, gets no towed sonar
+    { const g = createSim({ mission: 'gate', seed: 1 }), f = g.state.ships.find(q => q.kind === 'frigate'); f.convoy = true; listen(g, 60, () => ({}), 'marked'); if (f.tow) bad++; }
+    const fit = T.fit; T.fit = false;
+    for (const id of Object.keys(MISSIONS)) { const g = createSim({ mission: id, seed: 1 }); listen(g, 120, st => { const s = st.ships.find(q => q.kind === 'frigate'); if (s) { st.player.x = s.x + 2000; st.player.z = s.z; } return { depthCmd: 30, ping: st.t > 2 && st.t < 3 }; }, 'unfitted'); if (g.state.ships.some(s => s.tow)) bad++; }
+    T.fit = fit;
+    const need = ['convoy ship friendly', 'convoy dip friendly', 'convoy drone friendly', 'marked ship friendly', 'unfitted ship', 'unfitted dip'];
+    parts.push([bad === 0 && entries > 0 && need.every(k => seen[k] > 0), 'no other ping carries any of it: ' + need.map(k => (seen[k] || 0) + ' ' + k).join(', ') + ' (' + bad + ' wrong)']); }
+  { const w = stage(true), L = 60, at = q => SIM.towDepth(q, L); let n = 0, jump = 0, first = 0, last = 0, rising = 0, prev = null; const layer = w.st.layer;
+    w.until(60, () => w.s.tow.mv > 0); w.run(T.move + 1, () => { const d = SIM.towDepth(w.s.tow, layer); if (prev !== null) { jump = Math.max(jump, Math.abs(d - prev)); if (d < prev - 1e-9) rising++; } else first = d; prev = last = d; n++; });
+    const fixed = [at({ up: true, mv: 0 }), at({ up: false, mv: 0 }), at({ up: true, mv: T.move }), at({ up: true, mv: T.move / 2 }), at({ up: false, mv: T.move / 2 })];
+    parts.push([JSON.stringify(fixed) === JSON.stringify([L - T.above, L + T.below, L - T.above, L, L]) && Math.abs(first - (layer - T.above)) < 0.1 && last === layer + T.below && rising === 0 && jump < 0.1,
+      'towDepth: ' + T.above + ' m above the layer or ' + T.below + ' m below it, and a change moves smoothly between (at a 60 m layer ' + fixed.join(', ') + '; through a change the most it moves in a step is ' + jump.toFixed(3) + ' m and it never goes back)']); }
+  check('towed', parts, parts.length + ' rules hold (-v lists them)');
+}
+// Listening pays (Through the Gate): the player that takes its depth from the pings against the same player always under the layer, and always above it.
+// Firmly tracked: the threat word reached "tracked" or higher at any time. Then, reported and not a pass mark, the time tracked in First Blood and Strait Shadow.
+if (want('listening-pays')) {
+  const N = 200, row = make => { let win = 0, firm = 0; for (let i = 0; i < N; i++) { const r = run('gate', 500 + i, make); if (r.result === 'win') win++; if (r.stats.maxLevel >= 3) firm++; } return { win: win / N, firm: firm / N }; };
+  const hear = row(PLAYERS.gate), deep = row(s => sneak(s, 'deep')), shallow = row(s => sneak(s, 'shallow'));
+  const say = q => 'won ' + pct(q.win) + ', firmly tracked ' + pct(q.firm);
+  check('listening-pays', [[deep.firm - hear.firm >= 0.25 && shallow.firm - hear.firm >= 0.25, 'Through the Gate over ' + N + ' games each: listening ' + say(hear) + '; always deep ' + say(deep) + '; always shallow ' + say(shallow) + ' (both gaps in firmly tracked at least 25 points)']]);
+  for (const id of ['firstblood', 'strait']) { const G = 100, mean = mode => { const pl = sidedFor[id](mode); let t = 0, win = 0; for (let i = 0; i < G; i++) { const r = run(id, 700 + i, pl); t += r.stats.trackedT; if (r.result === 'win') win++; } return (t / G).toFixed(0) + ' s tracked, won ' + pct(win / G); };
+    console.log('Reported (not a pass mark), ' + MISSIONS[id].name + ' over ' + G + ' games: listening ' + mean() + '; always deep ' + mean('deep')); }
 }
 // neutral traffic: sonar clutter in every mission but the exercise
 if (want('traffic')) {
@@ -787,6 +952,7 @@ if (want('shrimp')) {
       if (what === 'buoy') st.buoys.push({ id: 99999, x: at[0], z: at[1] - D, life: 1e9, known: true });
       for (let i = 0; i < 90 * 30 && !st.over && st.stats.firstAlert < 0; i++) {
         p.x = at[0]; p.z = at[1]; p.h = PI / 2; f.x = at[0]; f.z = at[1] - (what === 'hull' ? D : 9000); f.h = 0;
+        holdSonar(st, true);      // the boat is near the surface, so the frigate's sonar is held on its side of the layer
         if (what === 'dip') { h.phase = 'dip'; h.pt = 0; h.x = h.tx = at[0]; h.z = h.tz = at[1] - D; h.alt = SIM.V.helo.alt; h.cable = 99; }
         sim.step(STEP, { throttle: 3, depthCmd: 20 }); sim.events.length = 0;
       }
@@ -2094,7 +2260,10 @@ if (want('duel')) {
   }
   check('duel', parts);
 }
-// Unchanged. A change that only rearranges the rules must leave every game exactly as it was (the Duel plan, PR 1: tasks/todo.md). The game file as it stands on
+// Unchanged. A change that only rearranges the rules must leave every game exactly as it was (the Duel plan, PR 1: tasks/todo.md).
+// Two forms while main has no towed sonar (the towed sonar plan, PR 1), each run by its own name too: 'unchanged-unfitted' (the sonar not fitted: every mission,
+// the missile games and the friendly-frigate game must match, so nothing outside the new rules moved) and 'unchanged-fitted' (the sonar fitted: only the games
+// with no enemy frigate). Once main has the sonar, the one comparison is every game, sonar fitted. The game file as it stands on
 // the main branch is taken from git and its sim is run beside the one under test: the same mission, the same seed and the same player in each, step for step.
 // Every event is compared as it is emitted (events are not part of the saved state), and with it whether it would drop time compression. The whole state is
 // compared after every step, so a difference that lasts one step and is then put right is still found. At the end the result, the reason, the tick, the score,
@@ -2103,9 +2272,14 @@ if (want('duel')) {
 // the panel; then the 13 missile games. A game file that cannot be read from git fails the check: it is never skipped.
 // Free Patrol may part from the old game at its first Archer wave (the Duel plan, PR 2: that wave is drawn from a fourth random stream the old game does not
 // have); a Free Patrol game is compared up to that wave and stops there, and only there: a Free Patrol game must have run at least 300 s to stop that way.
-if (want('unchanged')) {
-  const BASE = 'main:game/strait-shadow.html', diffs = [], mixed = [], held = {}, kinds = { scripted: [1].concat(SEEDS), idle: [1], random: [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012], replay: [3, 17, 29] };
-  let OLD = null, why = '', sameText = false, games = 0, steps = 0, evs = 0, threats = 0;
+if (want('unchanged') || want('unchanged-unfitted') || want('unchanged-fitted')) {
+  const BASE = 'main:game/strait-shadow.html', kinds = { scripted: [1].concat(SEEDS), idle: [1], random: [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012], replay: [3, 17, 29] };
+  let OLD = null, why = '', sameText = false;
+  // local main can be stale, and the comparison is only as good as it: say so (read-only, nothing is fetched)
+  try {
+    const behind = +execFileSync('git', ['rev-list', '--count', 'main..origin/main'], { cwd: here, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    if (behind) console.log('WARNING: local main is ' + behind + ' commit(s) behind origin/main, so the unchanged check compares with an old game. Update main and run it again.');
+  } catch (e) { /* no origin/main here: nothing to compare main with */ }
   try {
     const om = execFileSync('git', ['show', BASE], { cwd: here, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).match(/<script id="sim">([\s\S]*?)<\/script>/);
     if (om) { OLD = new Function(om[1] + '\nreturn StraitSim;')(); sameText = om[1] === simText; } else why = 'it has no <script id="sim"> block';
@@ -2121,6 +2295,13 @@ if (want('unchanged')) {
     for (let i = 0; i < kx.length; i++) { const k = kx[i]; if (k !== ky[i] || !alike(x[k], y[k])) return false; }
     return true;
   };
+  const towMain = !!(OLD && OLD.V.tow);      // main already has a towed sonar
+  // what the games with no enemy frigate can produce (the form with the sonar fitted, while main has none)
+  const FEW = ['sighted', 'homing side 0', 'homing side 1', 'fooled', 'lostLock', 'wireCut', 'hit', 'playerHit', 'heloLaunch'];
+  // one comparison. tow: whether the sim under test has its sonar fitted; frigates: whether the games against enemy frigates (and the missile games) are in it
+  const compare = (name, form, tow, frigates) => {
+  const diffs = [], mixed = [], held = {}, fit0 = SIM.V.tow.fit; SIM.V.tow.fit = tow;
+  let games = 0, steps = 0, evs = 0, threats = 0;
   // one game played in both: a is the sim from git and b the one under test, pa and pb their players. It stops at the first difference and says where.
   const pair = (label, a, b, pa, pb, cap) => {
     const A = a.state, B = b.state; let seen = false; games++;
@@ -2141,15 +2322,14 @@ if (want('unchanged')) {
     was('statistics', JSON.stringify(A.stats), JSON.stringify(B.stats)); if (stateText(A) !== stateText(B)) bad.push('final state ' + hash(A) + ' became ' + hash(B));
     if (bad.length) diffs.push(label + ': ' + bad.join(', '));
   };
-  // Convoy is not compared: part 2 of the Convoy rework changed its layout on purpose (posts, the narrows, the raider, the extra traffic), and the old game has none of it.
-  // The other six are, and the case only Convoy used to give (an Archer afloat with a light torpedo of the frigates' side running) is made by hand below.
-  const ids = OLD ? Object.keys(MISSIONS).filter(id => OLD.MISSIONS[id] && id !== 'convoy') : [];
+  // The case of an Archer afloat with a light torpedo of the frigates' side running is also made by hand below.
+  const all = OLD ? Object.keys(MISSIONS).filter(id => OLD.MISSIONS[id]) : [], ids = frigates ? all : all.filter(id => ['shakedown', 'duel', 'convoy'].includes(id));
   for (const id of ids) for (const kind of Object.keys(kinds)) for (const seed of kinds[kind]) {
     const a = OLD.createSim({ mission: id, seed }), b = createSim({ mission: id, seed });
     const mk = () => { const pl = (kind === 'idle' ? idle : kind === 'random' ? randomPlayer : PLAYERS[id])(seed), fd = kind === 'replay' ? fiddle(seed) : null; return fd ? st => Object.assign({}, pl(st), fd(st)) : pl; };
     pair(id + ' ' + kind + ' seed ' + seed, a, b, mk(), mk(), kind === 'replay' ? 9000 : Infinity);
   }
-  if (OLD) for (const g of M_GAMES) {
+  if (OLD && frigates) for (const g of M_GAMES) {
     const a = mSetup(g[0], g[1], OLD), b = mSetup(g[0], g[1]);
     pair('missile game ' + g[0], a.sim, b.sim, mHand(g[0], a.tgt.id, g[1]), mHand(g[0], b.tgt.id, g[1]), 4500);
   }
@@ -2166,14 +2346,23 @@ if (want('unchanged')) {
     pair('Silent Hunt with a friendly frigate beside the Archer', a, b, still, still, 30 * 120);
     OLD.V.archer.sonar = sA; OLD.V.archer.ears = eA; SIM.V.archer.sonar = sB; SIM.V.archer.ears = eB;
   }
-  // the games must have gone through the rules the change touches: what the other side knows and says, torpedoes of both kinds, missiles and the ships' defences
-  const need = ['alert', 'mastSeen', 'shipEvade', 'sighted', 'datum', 'mSeen', 'homing side 0', 'homing side 1', 'fooled', 'lostLock', 'wireCut', 'shipDecoy', 'shipFire', 'drop', 'hit', 'playerHit', 'collide', 'heloLaunch', 'buoy', 'wave', 'score'], missing = need.filter(k => !held[k]);
-  const per = Object.keys(kinds).map(k => kinds[k].length + ' ' + k).join(', '), n = ids.length * Object.keys(kinds).reduce((q, k) => q + kinds[k].length, 0) + M_GAMES.length + 1;
-  check('unchanged', [[!!OLD, OLD ? 'the game file was read from git (' + BASE + '; its sim is ' + (sameText ? 'the same text as the one under test' : 'not the same text as the one under test') + ')' : 'the game file could not be read from git (git show ' + BASE + '), so nothing was compared: ' + why]
-  ].concat(!OLD ? [] : [[!diffs.length && games === n && ids.length === Object.keys(OLD.MISSIONS).filter(id => id !== 'convoy').length, games + ' games (' + ids.length + ' missions, not Convoy: ' + per + ' each; ' + M_GAMES.length + ' missile games; 1 friendly-frigate game), ' + steps + ' steps and ' + evs + ' events (' + threats + ' of them drop time compression)'
+  // the games must have gone through the rules the change touches: what the other side knows and says, torpedoes of both kinds, missiles and the ships' defences.
+  // With no enemy frigate to fight, only what Shakedown, Silent Hunt and Convoy can produce is asked for (FEW below).
+  const need = frigates ? ['alert', 'mastSeen', 'shipEvade', 'sighted', 'datum', 'mSeen', 'homing side 0', 'homing side 1', 'fooled', 'lostLock', 'wireCut', 'shipDecoy', 'shipFire', 'drop', 'hit', 'playerHit', 'collide', 'heloLaunch', 'buoy', 'wave', 'score']
+    : FEW, missing = need.filter(k => !held[k]);
+  const per = Object.keys(kinds).map(k => kinds[k].length + ' ' + k).join(', '), mg = frigates ? M_GAMES.length : 0, n = ids.length * Object.keys(kinds).reduce((q, k) => q + kinds[k].length, 0) + mg + 1;
+  SIM.V.tow.fit = fit0;
+  check(name, [[true, 'form: ' + form], [!!OLD, OLD ? 'the game file was read from git (' + BASE + '; its sim is ' + (sameText ? 'the same text as the one under test' : 'not the same text as the one under test') + ')' : 'the game file could not be read from git (git show ' + BASE + '), so nothing was compared: ' + why]
+  ].concat(!OLD ? [] : [[!diffs.length && games === n && ids.length === (frigates ? Object.keys(OLD.MISSIONS).length : 3), games + ' games (' + ids.length + ' missions, ' + ids.join(' ') + ': ' + per + ' each; ' + mg + ' missile games; 1 friendly-frigate game), ' + steps + ' steps and ' + evs + ' events (' + threats + ' of them drop time compression)'
       + (diffs.length ? ' DIFFER in ' + diffs.length + ': ' + diffs.slice(0, 6).join(' | ') : ': result, reason, end tick, score, statistics, every event and the state after every step are the same in both')],
     [mixed.length > 0, mixed.length + ' game(s) ran on with an Archer afloat and a light torpedo in the water at the same time' + (mixed.length ? ' (' + mixed.join(', ') + ')' : ': NONE, so the case the sides could get wrong was never compared')],
-    [!missing.length, 'the events compared held ' + need.filter(k => held[k]).map(k => held[k] + ' ' + k).join(', ') + (missing.length ? '; MISSING: ' + missing.join(', ') : '')]]));
+    [!missing.length, (frigates ? '' : 'only what Shakedown, Silent Hunt and Convoy produce is asked for (with no enemy frigate there is no alert, mastSeen, shipEvade, collide, datum, mSeen, shipDecoy, shipFire, drop, buoy, wave or score): ') + 'the events compared held ' + need.filter(k => held[k]).map(k => held[k] + ' ' + k).join(', ') + (missing.length ? '; MISSING: ' + missing.join(', ') : '')]]));
+  };
+  if (towMain) compare('unchanged', 'all eight missions, sonar fitted', true, true);
+  else {
+    if (want('unchanged') || want('unchanged-unfitted')) compare('unchanged-unfitted', 'all eight missions, sonar not fitted', false, true);
+    if (want('unchanged') || want('unchanged-fitted')) compare('unchanged-fitted', 'Shakedown, Silent Hunt and Convoy, sonar fitted', true, false);
+  }
 }
 // Sides. The rules that ask whose a picture or a weapon is (the Duel plan, PR 1) have no user in any mission yet: every picture is the shown one and every heavy
 // torpedo is the boat's. So the other branches are driven here by hand, each beside a twin that takes the branch the game takes today, to show that the twin
