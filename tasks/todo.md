@@ -2,7 +2,7 @@
 
 Source: the approved design, `tasks/2026-12-29-frigate-towed-sonar-design.md` (approved by the owner 2026-12-29). That document is the spec. This plan was approved by the owner on 2026-12-30. This plan orders the work, pins down the terms the tests must check, and records what a full trial run found. There is no VISION.md in this repo, so there is no fit check. No readiness scan: the last builds were in this same code. The previous plan (the Convoy rework, PRs #14 and #15) is done and stays in git history.
 
-- [ ] PR 1: rules, cues, words and tests (branch `towed-sonar-1`) claimed-by: towed sonar build 2026-12-30
+- [ ] PR 1: rules, cues, words and tests (built 2026-12-30: draft pull request from branch `towed-sonar-1`, waiting for the owner's review)
 - [ ] PR 2: the model (door, cable, body)
 - [ ] Publish both together, on the owner's "go", then sync the site copy in its own small PR
 

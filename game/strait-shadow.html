@@ -6991,9 +6991,11 @@ function drawMap(){
     if(a<6){ g.strokeStyle='rgba('+col+','+(0.6*(1-a/6)).toFixed(2)+')'; g.lineWidth=1.5; g.beginPath(); g.arc(x,y,4+a*7,0,TAU); g.stroke(); } }
   // the newest ping is named; with two frigates heard, each one's latest is named too. A towed sonar's says which side of the layer it came from, and is never left out for want of room.
   const sided=sidedPings(), tags=sided.size>1?Array.from(sided.values()):[]; if(newest&&st.t-newest.t<20&&!(sided.size>1&&newest.up!==undefined)) tags.push(newest);
-  for(const e of tags){ const side=e.up===undefined?'':(e.up?'above':'below')+' the layer';
-    const x=X(e.x), lf=!!side&&x>cx;      // a long one right of the middle reads leftwards, so that it stays clear of the edge and the panels there
-    keep(x,Y(e.z),5); label((e.src==='dip'?'dipping sonar':e.src==='drone'?'drone':'frigate')+' pinged here'+(side?', '+side:''),x+(lf?-9:9),Y(e.z)+13,e.src==='dip'?'#9fd8ff':'#ffc247',lf?'right':'left',side?8:4,!side,null,side?'ping '+side:undefined); }
+  for(const e of tags){ const side=e.up===undefined?'':(e.up?'above':'below')+' the layer', two=sided.size>1&&side?tags.filter(q=>q!==e&&q.up!==undefined).map(q=>[X(q.x),Y(q.z)]):null;
+    // a long one right of the middle reads leftwards, so that it stays clear of the edge and the panels there; two read away from each other
+    const x=X(e.x), lf=!!side&&(two?x<two[0][0]:x>cx);
+    keep(x,Y(e.z),5); label((e.src==='dip'?'dipping sonar':e.src==='drone'?'drone':'frigate')+' pinged here'+(side?', '+side:''),x+(lf?-9:9),Y(e.z)+13,e.src==='dip'?'#9fd8ff':'#ffc247',lf?'right':'left',side?8:4,!side,null,side?'ping '+side:undefined);
+    if(two){ const q=Q[Q.length-1]; q.own=[x,Y(e.z)]; q.not=two; } }
   // sonar tracks: every bearing heard is a line from where the boat was then; where the lines cross is where the contact probably is
   // Sea life is plotted the same way. Until it is classified it is drawn exactly as an unknown ship is; after that it has a colour and a marker of its own.
   TB.hits.length=0;
@@ -7079,23 +7081,28 @@ function drawMap(){
   // now the labels
   g.font='500 11px "B612 Mono",monospace'; g.textBaseline='middle'; MAP.rects.length=0;
   Q.sort((a,b)=>b.pri-a.pri);
-  const meets=(r,u)=>r[0]<u[2]&&u[0]<r[2]&&r[1]<u[3]&&u[1]<r[3];
+  const meets=(r,u)=>r[0]<u[2]&&u[0]<r[2]&&r[1]<u[3]&&u[1]<r[3], off=(r,c)=>Math.hypot(c[0]-clamp(c[0],r[0],r[2]),c[1]-clamp(c[1],r[1],r[3]));
   for(const q of Q){
-    // a label that finds no free place is tried again in its short form, if it has one
-    let hit=null, txt=q.t, w=0, base=0;
-    for(const t of q.alt?[q.t,q.alt]:[q.t]){
+    // a label that finds no free place is tried again in its short form, if it has one. One of two pings' labels must also stand clearly nearer its own ping
+    // than the other's, because the wrong side of the layer beside a frigate is worse than none; only when no place does that is any free place taken. One that
+    // is not right beside its ping is tied to it by a thin line.
+    let hit=null, txt=q.t, w=0, base=0; const forms=q.alt?[[q.t,1],[q.alt,1]]:[[q.t,1]]; if(q.own) forms.push([q.alt,0]);
+    for(const [t,strict] of forms){
       txt=t; w=g.measureText(t).width; base=q.al==='center'?q.x-w/2:q.al==='right'?q.x-w:q.x;
-      const places=q.pos?q.pos.filter(c=>c[0]-w/2>=4&&c[0]+w/2<=W-4).map(c=>[c[0]-w/2,c[1]]):LABEL_STEPS.map(o=>[base+o[0]*(w/2+8),q.y+o[1]*13]);
+      const places=q.pos?q.pos.filter(c=>c[0]-w/2>=4&&c[0]+w/2<=W-4).map(c=>[c[0]-w/2,c[1]]):(q.own?PING_STEPS:LABEL_STEPS).map(o=>[base+o[0]*(w/2+8),q.y+o[1]*13]);
       for(const c of places){
         const x0=clamp(c[0],4,Math.max(4,W-w-4)), y=c[1]; if(y<8||y>H-8) continue;
         const r=[x0-3,y-7,x0+w+3,y+7]; if(used.some(u=>meets(r,u))) continue;
+        if(q.own&&strict&&q.not.some(o=>off(r,o)<off(r,q.own)+8)) continue;
         hit=r; break;
       }
       if(hit) break;
     }
     // a label that must show is put down where it stands, unless that is under a panel
     if(!hit){ if(q.drop||(G.table&&q.pri<6)) continue; const x0=clamp(base,4,Math.max(4,W-w-4)); hit=[x0-3,q.y-7,x0+w+3,q.y+7]; if(panels.some(u=>meets(hit,u))) continue; }
-    used.push(hit); MAP.rects.push([hit[0],hit[1],hit[2],hit[3],txt]);
+    const tie=!!q.own&&off(hit,q.own)>12;
+    used.push(hit); MAP.rects.push([hit[0],hit[1],hit[2],hit[3],txt,tie]);
+    if(tie){ g.strokeStyle=q.col; g.lineWidth=1; g.beginPath(); g.moveTo(q.own[0],q.own[1]); g.lineTo(clamp(q.own[0],hit[0]+3,hit[2]-3),clamp(q.own[1],hit[1],hit[3])); g.stroke(); }
     g.textAlign='left'; g.lineWidth=3; g.strokeStyle='rgba(6,28,37,0.9)'; g.strokeText(txt,hit[0]+3,hit[1]+7); g.fillStyle=q.col; g.fillText(txt,hit[0]+3,hit[1]+7);
   }
   setText(mInfo,'Layer at '+Math.round(st.layer)+' m, you are '+(p.below?'below':'above')+' · rings every '+far(step)+(p.mask>=0.3?' · over a shrimp bed: sonar masked':'')+(MAP.panX||MAP.panZ?' · moved':'')+(G.difficulty==='relaxed'?' · game held':''));
@@ -7141,6 +7148,8 @@ function tableCourse(g,bx,by,label){
 }
 // where a label may go, tried in order: its own place, then a line or two down or up, then to one side
 const LABEL_STEPS=[[0,0],[0,1],[0,-1],[0,2],[0,-2],[1,1],[-1,1],[1,-1],[-1,-1],[0,3],[0,-3],[2,0],[-2,0],[2,2],[-2,2],[2,-2],[-2,-2]];
+// the same for the labels of two frigates' pings, which have fewer places to choose from: nearest first
+const PING_STEPS=[0,-0.5,0.5,-1,1,-1.5,1.5,-2,2].flatMap(x=>[0,1,-1,2,-2,3,-3,4,-4].map(y=>[x,y])).sort((a,b)=>Math.abs(a[0])*2+Math.abs(a[1])-Math.abs(b[0])*2-Math.abs(b[1]));
 function wideView(){ document.body.classList.toggle('wide',G.map||G.scope); $('t-map').setAttribute('aria-pressed',G.map?'true':'false'); $('t-scope').setAttribute('aria-pressed',G.scope?'true':'false'); $('t-mast').setAttribute('aria-pressed',G.mastUp?'true':'false'); retable(); }
 function setMap(on){
   on=!!on&&G.running&&!G.st.over&&!TB.on; if(on===G.map) return;   // on a phone the plot is the table itself, not a view opened over the 3D picture

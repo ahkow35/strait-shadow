@@ -2787,6 +2787,12 @@ const TOW_PAGE = `window.__tow={
   // every word drawn on the plot goes into the rects the labels were placed in
   labels(){ __G.setMap(true); __G.map.span=8000; return 1; },
   placed(){ return __G.map.rects.map(r=>({t:r[4],r:r.slice(0,4)})); },
+  // how far each side's label is from its own frigate's latest ping on the plot, and from the other frigate's; and whether a line ties it to its own
+  beside(){ const st=__G.sim.state, F=__G.free, M=__G.map, k=F.r/M.span, last={}, p=st.player; for(const e of st.heard) if(e.up!==undefined) last[e.ship]=e;
+    const at=Object.values(last).map(e=>({up:e.up,x:F.cx+(e.x-p.x-M.panX)*k,y:F.cy+(e.z-p.z-M.panZ)*k})), off=(r,q)=>Math.round(Math.hypot(q.x-Math.max(r[0],Math.min(r[2],q.x)),q.y-Math.max(r[1],Math.min(r[3],q.y))));
+    return at.map(q=>{ const l=M.rects.find(r=>/ping/.test(r[4])&&r[4].indexOf(q.up?'above':'below')>=0); return l?{side:q.up?'above':'below',own:off(l,q),other:off(l,at.find(o=>o!==q)),tied:!!l[5]}:null; }); },
+  // the two latest pings moved to these places, in metres east and south of the boat
+  put(a,b){ const st=__G.sim.state, p=st.player, last={}; for(const e of st.heard) if(e.up!==undefined) last[e.ship]=e; const l=Object.values(last); [a,b].forEach((q,i)=>{ l[i].x=p.x+q[0]; l[i].z=p.z+q[1]; }); st.heard.splice(0,st.heard.length,l[0],l[1]); return l.length; },
   wide(){ return document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth; },
   // what the ping sounds like: every pitch, loudness and end asked of the sound system while f runs
   sound(f){ const P=AudioParam.prototype, set=P.setValueAtTime, ramp=P.exponentialRampToValueAtTime, S=OscillatorNode.prototype.start, stop=OscillatorNode.prototype.stop, o={pitch:[],peak:0,len:0,n:0}; let t0=0;
@@ -2860,6 +2866,11 @@ async function towed() {
     const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     note(named.length === 2 && named.filter(q => /above the layer$/.test(q.t)).length === 1 && named.filter(q => /below the layer$/.test(q.t)).length === 1 && !meet(named[0].r, named[1].r) && named.every(q => q.r[0] >= 0 && q.r[2] <= w) && map2.every(q => q === named[0] || !meet(q.r, named[0].r)) && map2.every(q => q === named[1] || !meet(q.r, named[1].r)),
       tag + ': with two frigates heard the plot names each one\'s ping and its side, clear of the other labels', map2.map(q => q.t));
+    // each side is written by the frigate it belongs to: the wrong way round, it would send the boat to the wrong side of the layer
+    const mine = async () => { await frames(4); const q = await ev('__tow.beside()'); return { ok: q.length === 2 && q.every(l => l && (l.own < l.other || l.tied) && (l.own <= 12 || l.tied)), q }; };
+    const first = await mine(); note(first.ok, tag + ': each side on the plot stands by its own frigate\'s ping, or is tied to it by a line', first.q);
+    const bad = []; for (const [i, l] of [[[-2200, 0], [2200, 0]], [[2200, 0], [-2200, 0]], [[-2600, 300], [-700, 500]], [[900, -1500], [2600, -1200]], [[0, -2600], [0, -900]], [[-500, -1500], [500, -1500]], [[-900, 1500], [900, 900]]].entries()) { await ev('__tow.put(' + JSON.stringify(l[0]) + ',' + JSON.stringify(l[1]) + ')'); const r = await mine(); if (!r.ok) bad.push([i, r.q]); if (i === 5) await shot('tw06-plot-two-frigates-close-' + tag); }
+    note(bad.length === 0, tag + ': and so in seven other arrangements of the two', bad);
     await ev('__G.setMap(false); __tow.wait(2); __tow.ping(0,[true,true],false); __tow.wait(2); __tow.ping(1,[true,true],false)'); await frames(3); const same = await ev('__tow.marks()');
     await closeUp('tw07-gauge-two-frigates-same-' + tag, 'dslide');
     note(same.length === 2 && same.every(q => q.cls === 'up' && q.inside && q.above && q.shown) && same[0].r <= same[1].x, tag + ': two frigates on the same side give two marks side by side', same);
