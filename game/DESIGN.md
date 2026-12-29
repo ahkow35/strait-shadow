@@ -90,9 +90,9 @@ Leave out the crew figures, the interior cutaway and the divers: no interiors in
 - **Noise model.**
   - The boat's noise level depends on speed (it rises steeply above Half), cavitation (fast and shallow), firing (a loud spike), active pings (very loud), a raised mast (visible to radar and the eye at periscope depth) and Silent running (caps speed at Slow, cuts noise).
   - The HUD shows a clear "how loud am I" meter.
-- **Thermal layer.** A layer at a seeded depth makes the frigate's hull sonar much worse at hearing a boat below it. The helicopter's dipping sonar can be lowered below the layer, which is the counterplay.
+- **Thermal layer.** A layer at a seeded depth makes sonar much worse at hearing across it. An enemy frigate tows its sonar above or below the layer and switches side when it keeps finding nothing, so neither depth is always safe: the player listens (a clear or a muffled ping) and gets to the other side. A friendly frigate still listens from its hull. The helicopter's dipping sonar is lowered below the layer and reaches both sides.
 - **Detection.** Each sensor turns signal versus distance into a chance of contact per second.
-  - Sensors: the frigate's hull sonar (passive and active), the dipping sonar, sonobuoys dropped by the helicopter, radar and eyes (for a mast or a surfaced boat).
+  - Sensors: the frigate's towed sonar (passive and active; it hears very little while the ship sprints or the sonar changes depth), the dipping sonar, sonobuoys dropped by the helicopter, radar and eyes (for a mast or a surfaced boat).
   - Enemy knowledge goes through states, shown subtly to the player through enemy behaviour and audio cues:
     - unaware;
     - suspicious (a bearing only);
@@ -124,7 +124,7 @@ Leave out the crew figures, the interior cutaway and the divers: no interiors in
 1. **Shakedown** (tutorial). Drive to waypoints, dive under the layer, use the periscope, and fire at a target hulk. On-screen coaching prompts. Cannot be lost except by grounding.
 2. **Through the Gate.** Slip past one frigate's patrol line to an exit zone without being tracked for more than N seconds. Merchant ships in a shipping lane give noise cover: shadowing one masks you.
 3. **First Blood.** Find and put one frigate out of action. Its helicopter is airborne.
-4. **Hunted.** You start detected. Survive 6 minutes against one frigate and two helicopters, or put the frigate out of action. Decoys and the layer are essential.
+4. **Hunted.** You start detected. Survive 6 minutes against one frigate and two helicopters, or put the frigate out of action. Decoys, and keeping the layer between the boat and the frigate's sonar, are essential.
 5. **Strait Shadow** (final). Two frigates escort a high-value ship through the area: put the high-value ship out of action and escape.
 
 Also include **Free Patrol**, an endless mode with escalating waves and a high score.
