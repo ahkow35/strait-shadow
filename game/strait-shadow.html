@@ -6644,7 +6644,7 @@ function say(msg,level,hold){ level=level||0; if(TEST){ SAID.push(msg); if(SAID.
 // first-time hints: each is shown once, the first time its control matters, and only when the alert line is free
 const HINTS_ON=!TEST||QS.get('hints')==='1', HINTS=[
   ['contact',()=>!!mainContact()&&G.st.t>4,()=>G.table?'Sonar contact: the line from the boat is its bearing. Bearings alone give no range: change course and fire control works one out. Tap the line to select the contact.':'Sonar contact: the dot on the ring. '+(touchMode()?'Press Map':'Press M')+' to plot it. Bearings alone give no range: change course and fire control works one out.'],
-  ['quiet',st=>st.enemy.level>=1,()=>'To be harder to hear: slow down, '+(touchMode()?'press Silent':'press C for silent running')+', and get the layer between you and '+(FRIGATE_MISSIONS.includes(G.st.mission)?'the frigate\'s sonar (a muffled ping means you have)':'them')+': '+(touchMode()?'drag the depth gauge.':'hold Q or E.')],
+  ['quiet',st=>st.enemy.level>=1,()=>'To be harder to hear: slow down, '+(touchMode()?'press Silent':'press C for silent running')+', and get the layer between you and '+(FRIGATE_MISSIONS.includes(G.st.mission)?'the frigate\'s sonar (a muffled ping means you have done it)':'them')+': '+(touchMode()?'drag the depth gauge.':'hold Q or E.')],
   ['classify',st=>{ const c=mainContact(); return !!c&&!c.cls&&st.t>14; },()=>'Unknown contact: keep listening to classify it. You hear best slow and quiet. Neutral ships must not be hit.'],
   ['shoot',(st,p)=>{ const c=mainContact(); return !!c&&c.kind==='ship'&&!!c.cls&&!calm(c)&&p.readyT>0&&(c.sig>=0.27||(c.range>0&&c.range<2200)); },()=>'Close enough to shoot: '+(G.table?'tap the contact to make it the target, then press Fire. Fire control aims by its solution; with no target the torpedo runs along the bow.':touchMode()?'point the bow at the contact and press Fire.':'press N to make it the target, then Space. Fire control aims by its solution; with no target the torpedo runs along the bow.')],
   ['missile',st=>{ if(!SIM.MISSIONS[st.mission].combat||!G.sel) return false; const k=trackOf(G.sel); return !!k&&k.sol.g>=GV.missile.grade&&G.sim.plan(G.sel,input.launch,input.enable,input.runDepth).beyond; },()=>'Beyond torpedo reach: choose Missile (Y, or SET) and fire. It has no wire, and they will know where you launched.'],
@@ -6992,7 +6992,8 @@ function drawMap(){
   // the newest ping is named; with two frigates heard, each one's latest is named too. A towed sonar's says which side of the layer it came from, and is never left out for want of room.
   const sided=sidedPings(), tags=sided.size>1?Array.from(sided.values()):[]; if(newest&&st.t-newest.t<20&&!(sided.size>1&&newest.up!==undefined)) tags.push(newest);
   for(const e of tags){ const side=e.up===undefined?'':(e.up?'above':'below')+' the layer';
-    keep(X(e.x),Y(e.z),5); label((e.src==='dip'?'dipping sonar':e.src==='drone'?'drone':'frigate')+' pinged here'+(side?', '+side:''),X(e.x)+9,Y(e.z)+13,e.src==='dip'?'#9fd8ff':'#ffc247','left',side?6:4,!side,null,side?'ping '+side:undefined); }
+    const x=X(e.x), lf=!!side&&x>cx;      // a long one right of the middle reads leftwards, so that it stays clear of the edge and the panels there
+    keep(x,Y(e.z),5); label((e.src==='dip'?'dipping sonar':e.src==='drone'?'drone':'frigate')+' pinged here'+(side?', '+side:''),x+(lf?-9:9),Y(e.z)+13,e.src==='dip'?'#9fd8ff':'#ffc247',lf?'right':'left',side?8:4,!side,null,side?'ping '+side:undefined); }
   // sonar tracks: every bearing heard is a line from where the boat was then; where the lines cross is where the contact probably is
   // Sea life is plotted the same way. Until it is classified it is drawn exactly as an unknown ship is; after that it has a colour and a marker of its own.
   TB.hits.length=0;
@@ -7746,7 +7747,7 @@ if(TEST){
     run(dt){ return tickSim(dt); }, order:order, setCard:setCard, setSettings:setSettings, setPreset:setPreset, tapPlot:tapPlot, get fc(){ return {open:FC.open,set:FC.set,waiting:FC.q.length}; }, noCourse(){ TB.course=null; }, get said(){ return SAID; }, setWarp:setWarp, fireWarn:fireWarn, act:act, get eye(){ return EYE; }, eyeSet:eyeSet, get focus(){ return FOC; },
     start(seed,mission){ start(seed,isMission(mission)?mission:'firstblood'); return G.st.seed; },   // the staged checks play First Blood unless they name a mission
     setMap:setMap, setScope:setScope, setMast:setMast, setDmg:setDmg, get dmgOpen(){ return DM.open; }, get leap(){ return DM.leap; }, mapZoom:mapZoom, layout:layout, missions:MISSION_IDS, allMissions:ALL_IDS, control:control,   // control(dt) reads the held keys and buttons, as the real loop does
-    get free(){ return FREE; }, get scope(){ return scope; }, get map(){ return MAP; },
+    get free(){ return FREE; }, get scope(){ return scope; }, get map(){ return MAP; }, get rings(){ return PINGS.filter(r=>r.on).map(r=>r.D); },
     // the tabletop: its state, where the boat is drawn on the plot, and the time one whole frame takes (instruments, plot and 3D picture) with nothing holding it back
     get table(){ return {on:G.table,phone:TB.on,want:TB.want,course:TB.course,drag:TB.drag&&TB.drag.on,hits:TB.hits,thits:TB.thits,inset:TB.inset,wf:TB.wf,menu:TB.menu,obj:TB.obj,view:[VW,VH],boat:boatAt(),cuts:courseCuts}; },
     benchFrame(n){ const gl=renderer.getContext(), px=new Uint8Array(4), go=()=>{ draw(0.016,1); if(G.table||G.map){ drawMap(); mapG.getImageData(0,0,1,1); } renderer.render(scene,camera); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); };
