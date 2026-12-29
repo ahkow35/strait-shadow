@@ -626,6 +626,10 @@ if (want('towed')) {
     parts.push([all(r, q => q.before === 0 && q.slow >= 0 && q.slow <= 1 && q.after >= 0 && q.after <= 1), 'the due ping waits and goes out within 1 s of the ship slowing (' + r.map(q => q.slow.toFixed(2) + ' s').join(', ') + ') or of a change ending (' + r.map(q => q.after.toFixed(2) + ' s').join(', ') + ')']); }
   { let up = 0; const N = 400; for (let seed = 1; seed <= N; seed++) { const sim = createSim({ mission: 'firstblood', seed }), s = sim.state.ships.find(q => q.kind === 'frigate'); sim.step(STEP, {}); if (s.tow && s.tow.up) up++; }
     parts.push([up >= 0.4 * N && up <= 0.6 * N, 'the starting side over ' + N + ' seeds: above ' + pct(up / N) + ', below ' + pct(1 - up / N) + ' (40 to 60%)']); }
+  { // the starting side has a random stream of its own: with the sonar fitted or not, the frigate's sprints and drifts (drawn from the main stream) come at the same moments
+    const legs = (seed, fit) => { const was = T.fit; T.fit = fit; const w = stage(null, { seed }); let t = '', on = null; w.run(120, i => { if (w.s.sprint !== on) { on = w.s.sprint; t += i + (on ? 's ' : 'd '); } }); T.fit = was; return { t, tow: !!w.s.tow }; };
+    let same = 0, turns = 99; for (let seed = 1; seed <= 8; seed++) { const a = legs(seed, true), b = legs(seed, false); if (a.t === b.t && a.tow && !b.tow) same++; turns = Math.min(turns, a.t.split(' ').length - 1); }
+    parts.push([same === 8 && turns >= 4, 'drawing the starting side disturbs no other draw: the frigate sprints and drifts at the same moments with the sonar fitted or not (' + same + ' of 8 games of 120 s, at least ' + turns + ' legs each)']); }
   { // the same games with an unheard boat deep and shallow: the sides chosen, second by second, are the same
     let same = 0, least = 99; const starts = { true: 0, false: 0 };
     for (let seed = 1; seed <= 12; seed++) { const trace = depth => { const w = stage(null, { seed }); w.depth = depth; let t = '', n = 0, was = 0;
