@@ -878,6 +878,10 @@ const V={
   buoy:{max:6,life:240,range:900,close:230},
   sonar:{hull:3200,active:1700,guard:900,dip:650,dipPassive:1800,own:5000,heard:3000,torp:2500},
   layer:{min:50,max:80,hull:0.3,active:0.5,buoy:0.5,own:0.6},
+  // the enemy frigate's towed sonar (see stepTow). fit: false leaves every frigate with its old hull sonar (the tests use it). work: the fastest (m/s) it works at; deaf: the share of the reach left when it
+  // is faster or changing depth. wait: seconds of working, hunting and finding nothing before it tries the other side; move: seconds a change takes. above, below: how far off the layer it hangs.
+  // room: how much deeper than the layer the seabed must be for it to hang below (more than `below`).
+  tow:{fit:true,work:11.5,deaf:0.1,wait:40,move:30,room:10,above:8,below:8},
   mast:{see:6000,ship:5000,helo:3000,rise:25,fall:12},
   gate:{tracked:45,zone:350,near:350},
   cargo:{speed:5,hurt:3,turn:0.03,noise:0.5},
@@ -1613,6 +1617,18 @@ function firePlan(launch,enable,deep,from,run,r,rs){
   return {lag:lag,reach:reach,max:max,enable:en,deep:deep===1&&!close,close:close,climbAt:en-up*1.05,beyond:r!==null&&rs!==null&&r-rs>reach};
 }
 
+// where a towed sonar hangs: just above or just below the layer on its side, and moving smoothly across while it changes (`up` stays the old side until the change is done)
+function towDepth(tow,layer){
+  const T=V.tow, a=layer-T.above, b=layer+T.below, from=tow.up?a:b;
+  return tow.mv>0?from+((tow.up?b:a)-from)*ease(1-tow.mv/T.move):from;
+}
+// a towed sonar hears next to nothing while its ship is too fast for it or it is changing depth
+const towDeaf=s=>!!s.tow&&(s.tow.mv>0||s.speed>V.tow.work);
+// how well a ship hears just now, as a share of its reach: less the faster it goes. Listening, noisemakers and hearing a launch all ask this.
+const hearNow=s=>towDeaf(s)?V.tow.deaf:clamp(1.15-0.065*s.speed,0.3,1);
+// whether the layer lies between a submarine (q) and the sonar of a surface hunter: a towed sonar has a side of its own, any other listens from above
+const across=(s,q)=>s.tow?q.below===s.tow.up:q.below;
+
 function createSim(opts){
   opts=opts||{};
   const own=(o,k)=>typeof k==='string'&&Object.prototype.hasOwnProperty.call(o,k);
@@ -1628,6 +1644,8 @@ function createSim(opts){
   const rng4=mulberry32((seed^0x2545f491)>>>0), rr4=(a,b)=>a+rng4()*(b-a);
   // and a fifth, for the raider and everything in the air, so that no mission without a raider ever draws from it
   const rng5=mulberry32((seed^0x7f4a7c15)>>>0), rr5=(a,b)=>a+rng5()*(b-a);
+  // and a sixth, only for the side a frigate's towed sonar starts on, so that it does not disturb how a mission is set up
+  const rng6=mulberry32((seed^0x6a09e667)>>>0);
   // fire control fits its solutions with this; a test may pass its own to see exactly what the solver is given
   const solver=typeof opts.solver==='function'?opts.solver:solveTrack;
   const events=[];
@@ -1920,10 +1938,11 @@ function createSim(opts){
   function luck(a,b){ let h=(Math.imul(a,73856093)^Math.imul(b,19349663)^seed)>>>0; h=Math.imul(h^(h>>>15),0x85ebca6b)>>>0; h=Math.imul(h^(h>>>13),0xc2b2ae35)>>>0; return ((h^(h>>>16))>>>0)/4294967296; }
   // a noisemaker of that side (the boat's unless given) within r of a point
   function decoyNear(x,z,r,side){ side=side||'player'; for(const dc of st.decoys) if(sideOf(dc)===side&&Math.hypot(dc.x-x,dc.z-z)<r) return dc; return null; }
-  // an active sonar echo: with a noisemaker of its own fizzing close to the submarine, half the time the echo they plot is the noisemaker
+  // an active sonar echo: with a noisemaker of its own fizzing close to the submarine, half the time the echo they plot is the noisemaker. True when it is the submarine that is plotted.
   function activeFix(tr,shown,sx,sz,q){
-    const p=q||st.player, dc=decoyNear(p.x,p.z,450,subSide(p));
-    if(dc&&rng()<0.5) detect(tr,shown,'fix',sx,sz,dc.x,dc.z); else detect(tr,shown,'fix',sx,sz,p.x,p.z);
+    const p=q||st.player, dc=decoyNear(p.x,p.z,450,subSide(p)), lured=!!dc&&rng()<0.5;
+    if(lured) detect(tr,shown,'fix',sx,sz,dc.x,dc.z); else detect(tr,shown,'fix',sx,sz,p.x,p.z);
+    return !lured;
   }
   // a noisemaker is the loudest thing around: unless they hold a firm, fresh position, it pulls their attention to itself
   function lure(tr,shown,dc){
@@ -1933,7 +1952,8 @@ function createSim(opts){
     if(tr.base<1){ tr.base=1; tr.cues=Math.max(tr.cues,1); if(shown&&st.stats.firstAlert<0) st.stats.firstAlert=st.t; }
   }
   // the boat's own sonar hears every active ping near it and can place it
-  function heardPing(src,x,z,d){ if(d<V.sonar.heard){ st.heard.push({src:src,x:x,z:z,t:st.t}); if(st.heard.length>24) st.heard.shift(); } }
+  // by: the ship that pinged, when it is one; a towed sonar's ping also tells which side of the layer it came from
+  function heardPing(src,x,z,d,by){ if(d<V.sonar.heard){ const h={src:src,x:x,z:z,t:st.t}; if(by&&by.tow){ h.ship=by.id; h.up=by.tow.up; } st.heard.push(h); if(st.heard.length>24) st.heard.shift(); } }
   // side: whose lightweight torpedoes (none given: anyone's)
   function lightTorpAlive(side){ for(const t of st.torps) if(weaponOf(t)==='light'&&(!side||sideOf(t)===side)) return true; return false; }
   // only so many torpedoes of a side are in the water at once: one, except late in a Free Patrol
@@ -1963,10 +1983,10 @@ function createSim(opts){
   // A surface drone (see stepDrones) is given the same rule with V.drone.reach of the reach, and no radar or lookout: it only listens, and a torpedo coming in is no concern of its own.
   function shipSense(s,tr,shown,d,deep,q,again){
     const p=q||st.player, S=V.sonar, sub=s.kind==='submarine', dr=s.kind==='sdrone', rch=dr?V.drone.reach:1, eyes=!dr&&(!sub||s.depth<=V.mastDepth);
-    // hull sonar listening: deaf astern, deafened by the ship's own speed, and much worse at hearing a boat below the layer
-    const astern=Math.abs(wrap(brg(s.x,s.z,p.x,p.z)-s.h))>PI-0.6, hear=clamp(1.15-0.065*s.speed,0.3,1);
-    const R=S.hull*(sub?V.archer.sonar:1)*rch*Math.sqrt(Math.min(p.noise,2))*hear*(astern?0.35:1)*deep*((sub?p.below!==s.depth>st.layer:p.below)?V.layer.hull:1)*D.det;
-    if(d<R){ const x=d/R; if(rng()<0.5*Math.pow(1-x,1.2)){ detect(tr,shown,x<0.15?'fix':x<0.4?'area':'cue',s.x,s.z,p.x,p.z); if(sub&&!p.ship) s.pBelow=p.below; } }
+    // listening: a hull sonar is deaf astern (a towed one hears all round), every sonar is deafened by the ship's own speed, and much worse at hearing a boat across the layer
+    const astern=!s.tow&&Math.abs(wrap(brg(s.x,s.z,p.x,p.z)-s.h))>PI-0.6, hear=hearNow(s);
+    const R=S.hull*(sub?V.archer.sonar:1)*rch*Math.sqrt(Math.min(p.noise,2))*hear*(astern?0.35:1)*deep*((sub?p.below!==s.depth>st.layer:across(s,p))?V.layer.hull:1)*D.det;
+    if(d<R){ const x=d/R; if(rng()<0.5*Math.pow(1-x,1.2)){ detect(tr,shown,x<0.15?'fix':x<0.4?'area':'cue',s.x,s.z,p.x,p.z); if(sub&&!p.ship) s.pBelow=p.below; if(s.tow) s.tow.miss=0; } }
     // radar and lookouts see a boat on the surface, and now and then a mast
     if(eyes&&p.depth<V.surfaced&&d<7000&&rng()<0.2*D.det) detect(tr,shown,'fix',s.x,s.z,p.x,p.z);
     else if(eyes&&p.mast&&d<V.mast.ship&&rng()<(0.006+0.07*p.expo)*D.det){ detect(tr,shown,p.expo>0.6?'fix':'area',s.x,s.z,p.x,p.z); if(shown) emit('mastSeen',{by:'ship'}); }
@@ -2595,8 +2615,9 @@ function createSim(opts){
       for(const sh of st.ships){
         if(sh.out||!hostile(sh)) continue;
         const d=Math.hypot(p.x-sh.x,p.z-sh.z);
-        if(d<(inp.launch===0?K.swim.heard:T.launch)*clamp(1.15-0.065*sh.speed,0.3,1)*D.det&&rng()<0.85){      // a swim-out launch carries less far
+        if(d<(inp.launch===0?K.swim.heard:T.launch)*hearNow(sh)*D.det&&rng()<0.85){      // a swim-out launch carries less far
           detect(st.enemy,true,'area',sh.x,sh.z);
+          if(sh.tow) sh.tow.miss=0;
           if(sh.fleeT<=0){ sh.fleeT=35; sh.fleeH=brg(p.x,p.z,sh.x,sh.z); }
         }
       }
@@ -3184,6 +3205,15 @@ function createSim(opts){
   }
 
   /* ---------- frigate ---------- */
+  // The towed sonar's own step, before the ship moves or pings. It stays on its side while that works: after V.tow.wait seconds of working and hunting (tr) without a find of its own,
+  // it tries the other side. Over a shoal there is no room below the layer, so it comes up and stays up until there is. It never looks at how deep the boat is.
+  function stepTow(s,dt,tr){
+    const T=V.tow, w=s.tow, room=bedDepth(st.bed,s.x,s.z)>=st.layer+T.room;
+    if(tr.base<2) w.miss=0;
+    if(w.mv>0){ w.mv-=dt; if(w.mv<=0){ w.mv=0; w.up=!w.up; w.miss=0; } return; }
+    if(tr.base>=2&&s.speed<=T.work) w.miss+=dt;
+    if(w.up?room&&w.miss>=T.wait:!room||w.miss>=T.wait) w.mv=T.move;
+  }
   // tr: the picture it acts on (the shown one unless given; see picOf)
   function stepShip(s,dt,tr){
     const S=V.ship, p=st.player; tr=tr||st.enemy;
@@ -3215,6 +3245,9 @@ function createSim(opts){
       s.speed+=((s.hp<V.mrcv.hp?V.mrcv.hurt:s.convoy?V.convoy.speed:V.mrcv.speed)-s.speed)*(1-Math.exp(-dt*0.2));
     }
     else{
+      // an enemy frigate streams its towed sonar from its first step: not when it is made, since it may be marked a friend's after that
+      if(V.tow.fit&&!s.tow&&s.kind==='frigate'&&sideOf(s)==='opfor') s.tow={up:rng6()<0.5,mv:0,miss:0};
+      if(s.tow) stepTow(s,dt,tr);
       let wantH=s.h, wantV=S.patrol, PO=s.post&&!s.post.left?s.post:null;
       if(PO&&narrowsPassed()){ PO.left=true; s.escort=PO.then; PO=null; }      // the narrows is passed: the frigate leaves its post for the close escort station
       const th=s.threat?torpById(s.threat):null; if(s.threat&&!th) s.threat=0;
@@ -3265,17 +3298,20 @@ function createSim(opts){
         s.tubeCd=S.torpGap; st.stats.drops++; emit('shipFire',fromFriend({ship:s.id,id:t.id,x:t.x,z:t.z},s));
       }
       // active sonar, once it is searching an area or tracking; a ship on guard pings all the time on a short-range setting.
-      // Below the layer the pings reach only half as far. One ping can find each submarine it hunts; the boat hears it as it hears any other.
+      // Across the layer the pings reach only half as far. One ping can find each submarine it hunts; the boat hears it as it hears any other.
       // a friend's ship with the convoy threatened searches with its active sonar even before a picture tells it where
       const sweep=sideOf(s)==='friend'&&!!st.friend&&st.friend.threatened;
       if(tr.base>=2||s.guard||sweep){
         s.pingT-=dt;
-        if(s.pingT<=0){
+        if(s.pingT<=0&&!towDeaf(s)){      // the clock runs on while a towed sonar cannot ping: the ping goes out as soon as it can
           s.pingT=(tr.base>=3?6:tr.base===2||sweep?9:12)*(engaged(s)?V.post.engaged:1);
           const d=Math.hypot(p.x-s.x,p.z-s.z), sk=sinkOf(s);
-          emit('ping',fromFriend({src:'ship',id:s.id,x:s.x,z:s.z,d:d},s)); heardPing('ship',s.x,s.z,d);
-          eachSub(sideOf(s),q=>{ const dq=Math.hypot(q.x-s.x,q.z-s.z), Ra=(tr.base>=2||sweep?V.sonar.active:V.sonar.guard)*(q.below?V.layer.active:1)*D.det;
-            if(dq<Ra&&rng()<0.85*(1-dq*dq/(Ra*Ra))*(1-0.5*clamp((q.depth-30)/120,0,1))) activeFix(sk,sk===st.enemy,s.x,s.z,q); });
+          const pe={src:'ship',id:s.id,x:s.x,z:s.z,d:d};
+          // muffled: the layer is between a towed sonar and the boat
+          if(s.tow){ pe.up=s.tow.up; pe.muffled=across(s,p); pe.sd=towDepth(s.tow,st.layer); }
+          emit('ping',fromFriend(pe,s)); heardPing('ship',s.x,s.z,d,s);
+          eachSub(sideOf(s),q=>{ const dq=Math.hypot(q.x-s.x,q.z-s.z), Ra=(tr.base>=2||sweep?V.sonar.active:V.sonar.guard)*(across(s,q)?V.layer.active:1)*D.det;
+            if(dq<Ra&&rng()<0.85*(1-dq*dq/(Ra*Ra))*(1-0.5*clamp((q.depth-30)/120,0,1))&&activeFix(sk,sk===st.enemy,s.x,s.z,q)&&s.tow) s.tow.miss=0; });
         }
       }
     }
@@ -3725,7 +3761,7 @@ function isThreat(e,st){
   }
   return false;
 }
-return {createSim:createSim,MISSIONS:MISSIONS,V:V,shownKind:shownKind,LEVELS:LEVELS,MSG:MSG,hitText:hitText,STEP:STEP,wrap:wrap,bearing:brg,pace:pace,isThreat:isThreat,solveTrack:solveTrack,firePlan:firePlan,intercept:intercept,hullNoise:hullNoise,bandDepth:bandDepth};
+return {createSim:createSim,MISSIONS:MISSIONS,V:V,shownKind:shownKind,LEVELS:LEVELS,MSG:MSG,hitText:hitText,STEP:STEP,wrap:wrap,bearing:brg,pace:pace,isThreat:isThreat,solveTrack:solveTrack,firePlan:firePlan,intercept:intercept,hullNoise:hullNoise,bandDepth:bandDepth,towDepth:towDepth};
 })();
 
 </script>
