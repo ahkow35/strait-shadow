@@ -620,8 +620,8 @@ if (want('towed')) {
     const w = stage(true), s = w.s, d = V.sonar.hull * (1.15 - 0.065 * 5) * 0.5; s.speed = 5;
     const old = ['frigate', 'mrcv'].map(kind => { const f = Object.assign({}, s, { kind, convoy: true, tow: undefined }); return [heard(w, f, d, 0, false, 1000), heard(w, f, d, PI, false, 1000)]; });
     parts.push([all(r, q => q[0] > 100 && q[1] > q[0] * 0.8) && all(old, q => q[0] > 100 && q[1] === 0), 'a boat astern of an enemy frigate is heard as well as one ahead (ahead/astern ' + r.map(q => q.join('/')).join(', ') + '); the friendly frigate and the MRCV are still deaf there (' + old.map(q => q.join('/')).join(', ') + ')']); }
-  { const r = both(up => { const w = stage(up); w.v = 13; w.run(30); const before = w.pings(); w.v = 5; const slow = w.until(3, () => w.pings() > before);
-      const c = stage(up); c.s.tow.mv = T.move; c.until(T.move + 2, () => c.s.tow.mv === 0); const n = c.pings(); const after = n ? 0 : c.until(3, () => c.pings() > 0);
+  { const r = both(up => { const w = stage(up); w.v = 13; w.run(31.5); const before = w.pings(); w.v = 5; const slow = w.until(3, () => w.pings() > before);
+      const c = stage(up); c.s.tow.mv = T.move; c.s.pingT = 1.5; c.until(T.move + 2, () => c.s.tow.mv === 0); const n = c.pings(); const after = n ? 0 : c.until(3, () => c.pings() > 0);
       return { before, slow, after }; });
     parts.push([all(r, q => q.before === 0 && q.slow >= 0 && q.slow <= 1 && q.after >= 0 && q.after <= 1), 'the due ping waits and goes out within 1 s of the ship slowing (' + r.map(q => q.slow.toFixed(2) + ' s').join(', ') + ') or of a change ending (' + r.map(q => q.after.toFixed(2) + ' s').join(', ') + ')']); }
   { let up = 0; const N = 400; for (let seed = 1; seed <= N; seed++) { const sim = createSim({ mission: 'firstblood', seed }), s = sim.state.ships.find(q => q.kind === 'frigate'); sim.step(STEP, {}); if (s.tow && s.tow.up) up++; }
@@ -675,10 +675,10 @@ if (want('towed')) {
       return { boat, decoy, bad }; });
     parts.push([all(r, q => q.boat >= 3 && q.decoy >= 3 && q.bad === 0), 'an echo off a noisemaker does not restart it, the boat\'s own echo does (' + r.map(q => q.boat + ' on the boat, ' + q.decoy + ' on the noisemaker, ' + q.bad + ' wrong').join('; ') + ')']); }
   { // a noisemaker draws a sprinting frigate less
-    const lured = (up, v) => { const w = stage(up); w.v = v; w.st.decoys.push({ id: 990003, side: 0, x: w.X + 600, z: w.Z, depth: 20, life: 1e9 }); let n = 0;
-      w.run(60, () => { w.s.pingT = 1e9; if (Math.abs(w.st.enemy.x - w.X - 600) <= 80) n++; }); return n; };
+    const lured = (up, v) => { const w = stage(up); w.v = v; w.st.decoys.push({ id: 990003, side: 0, x: w.X + 350, z: w.Z, depth: 20, life: 1e9 }); let n = 0;
+      w.run(60, () => { w.s.pingT = 1e9; if (Math.abs(w.st.enemy.x - w.X - 350) <= 80) n++; }); return n; };
     const r = both(up => [lured(up, 5), lured(up, 13)]);
-    parts.push([all(r, q => q[0] > 0 && q[1] === 0), 'a noisemaker 600 m off pulls a working frigate and not a sprinting one (steps pulled ' + r.map(q => q.join('/')).join(', ') + ')']); }
+    parts.push([all(r, q => q[0] > 0 && q[1] === 0), 'a noisemaker 350 m off pulls a working frigate and not a sprinting one (steps pulled ' + r.map(q => q.join('/')).join(', ') + ')']); }
   { // shoals. No room below the layer: up it comes, and stays until there is room and the wait has run out without a find
     const r = both(up => { const w = stage(up); w.shoal(0); w.hunt = false; w.run(T.move + 1); const raised = w.s.tow.up && w.s.tow.mv === 0;
       w.hunt = true; let moved = 0; w.run(150, () => { if (w.s.tow.mv > 0) moved++; }); w.st.bed.shoals.length = 0; const lower = w.until(2, () => w.s.tow.mv > 0), down = w.until(T.move + 1, () => w.s.tow.mv === 0) >= 0 && !w.s.tow.up;
