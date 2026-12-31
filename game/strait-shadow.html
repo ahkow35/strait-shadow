@@ -1957,7 +1957,9 @@ function createSim(opts){
   }
   // the boat's own sonar hears every active ping near it and can place it
   // by: the ship that pinged, when it is one; a towed sonar's ping also tells which side of the layer it came from
-  function heardPing(src,x,z,d,by){ if(d<V.sonar.heard){ const h={src:src,x:x,z:z,t:st.t}; if(by&&by.tow){ h.ship=by.id; h.up=by.tow.up; } st.heard.push(h); if(st.heard.length>24) st.heard.shift(); } }
+  function heardPing(src,x,z,d,by){ if(d<V.sonar.heard){ const h={src:src,x:x,z:z,t:st.t}; if(by&&by.tow){ h.ship=by.id; h.up=by.tow.up; } st.heard.push(h);
+    // at most 24 are kept; the oldest goes first, but never a frigate's latest one, which tells which side of the layer its sonar is on
+    if(st.heard.length>24) st.heard.splice(Math.max(0,st.heard.findIndex((e,i)=>e.up===undefined||st.heard.some((o,j)=>j>i&&o.ship===e.ship))),1); } }
   // side: whose lightweight torpedoes (none given: anyone's)
   function lightTorpAlive(side){ for(const t of st.torps) if(weaponOf(t)==='light'&&(!side||sideOf(t)===side)) return true; return false; }
   // only so many torpedoes of a side are in the water at once: one, except late in a Free Patrol
@@ -6991,11 +6993,11 @@ function drawMap(){
     if(a<6){ g.strokeStyle='rgba('+col+','+(0.6*(1-a/6)).toFixed(2)+')'; g.lineWidth=1.5; g.beginPath(); g.arc(x,y,4+a*7,0,TAU); g.stroke(); } }
   // the newest ping is named; with two frigates heard, each one's latest is named too. A towed sonar's says which side of the layer it came from, and is never left out for want of room.
   const sided=sidedPings(), tags=sided.size>1?Array.from(sided.values()):[]; if(newest&&st.t-newest.t<20&&!(sided.size>1&&newest.up!==undefined)) tags.push(newest);
-  for(const e of tags){ const side=e.up===undefined?'':(e.up?'above':'below')+' the layer', two=sided.size>1&&side?tags.filter(q=>q!==e&&q.up!==undefined).map(q=>[X(q.x),Y(q.z)]):null;
+  for(const e of tags){ const side=e.up===undefined?'':(e.up?'above':'below')+' the layer', two=side?tags.filter(q=>q!==e&&q.up!==undefined).map(q=>[X(q.x),Y(q.z)]):[];
     // a long one right of the middle reads leftwards, so that it stays clear of the edge and the panels there; two read away from each other
-    const x=X(e.x), lf=!!side&&(two?x<two[0][0]:x>cx);
+    const x=X(e.x), lf=!!side&&(two.length?x<two[0][0]:x>cx);
     keep(x,Y(e.z),5); label((e.src==='dip'?'dipping sonar':e.src==='drone'?'drone':'frigate')+' pinged here'+(side?', '+side:''),x+(lf?-9:9),Y(e.z)+13,e.src==='dip'?'#9fd8ff':'#ffc247',lf?'right':'left',side?8:4,!side,null,side?'ping '+side:undefined);
-    if(two){ const q=Q[Q.length-1]; q.own=[x,Y(e.z)]; q.not=two; } }
+    if(side){ const q=Q[Q.length-1]; q.own=[x,Y(e.z)]; q.not=two; } }
   // sonar tracks: every bearing heard is a line from where the boat was then; where the lines cross is where the contact probably is
   // Sea life is plotted the same way. Until it is classified it is drawn exactly as an unknown ship is; after that it has a colour and a marker of its own.
   TB.hits.length=0;
@@ -7083,9 +7085,11 @@ function drawMap(){
   Q.sort((a,b)=>b.pri-a.pri);
   const meets=(r,u)=>r[0]<u[2]&&u[0]<r[2]&&r[1]<u[3]&&u[1]<r[3], off=(r,c)=>Math.hypot(c[0]-clamp(c[0],r[0],r[2]),c[1]-clamp(c[1],r[1],r[3]));
   for(const q of Q){
-    // a label that finds no free place is tried again in its short form, if it has one. One of two pings' labels must also stand clearly nearer its own ping
-    // than the other's, because the wrong side of the layer beside a frigate is worse than none; only when no place does that is any free place taken. One that
+    // a label that finds no free place is tried again in its short form, if it has one. One that says a frigate's side must also stand clearly nearer its own ping
+    // than another's, because the wrong side of the layer beside a frigate is worse than none; only when no place does that is any free place taken. One that
     // is not right beside its ping is tied to it by a thin line.
+    // A side is written only for a ping that can be seen on the plot: at the edge, for one beyond it, it would read as another contact's.
+    if(q.own){ const [x,y]=q.own; if(x<0||x>W||y<0||y>H||panels.some(u=>meets([x,y,x,y],u))) continue; }
     let hit=null, txt=q.t, w=0, base=0; const forms=q.alt?[[q.t,1],[q.alt,1]]:[[q.t,1]]; if(q.own) forms.push([q.alt,0]);
     for(const [t,strict] of forms){
       txt=t; w=g.measureText(t).width; base=q.al==='center'?q.x-w/2:q.al==='right'?q.x-w:q.x;
@@ -7148,7 +7152,7 @@ function tableCourse(g,bx,by,label){
 }
 // where a label may go, tried in order: its own place, then a line or two down or up, then to one side
 const LABEL_STEPS=[[0,0],[0,1],[0,-1],[0,2],[0,-2],[1,1],[-1,1],[1,-1],[-1,-1],[0,3],[0,-3],[2,0],[-2,0],[2,2],[-2,2],[2,-2],[-2,-2]];
-// the same for the labels of two frigates' pings, which have fewer places to choose from: nearest first
+// the same for the labels that say a side, which have fewer places to choose from: nearest first
 const PING_STEPS=[0,-0.5,0.5,-1,1,-1.5,1.5,-2,2].flatMap(x=>[0,1,-1,2,-2,3,-3,4,-4].map(y=>[x,y])).sort((a,b)=>Math.abs(a[0])*2+Math.abs(a[1])-Math.abs(b[0])*2-Math.abs(b[1]));
 function wideView(){ document.body.classList.toggle('wide',G.map||G.scope); $('t-map').setAttribute('aria-pressed',G.map?'true':'false'); $('t-scope').setAttribute('aria-pressed',G.scope?'true':'false'); $('t-mast').setAttribute('aria-pressed',G.mastUp?'true':'false'); retable(); }
 function setMap(on){
@@ -7238,7 +7242,7 @@ function tblEnd(e){
   mapC.addEventListener('wheel',e=>{ e.preventDefault(); if(e.timeStamp-wheelT>220){ wheelT=e.timeStamp; mapZoom(e.deltaY>0?1:-1); } },{passive:false}); }
 
 /* ---------- what happens on screen and in the speakers when the simulation reports something ---------- */
-// a frigate's towed sonar: whether the last line shown about it said muffled (by ship), and the line asked for in this step, not yet known to be on screen
+// a frigate's towed sonar: whether the last line shown about it said muffled (by ship), and the line asked for in this drawn frame, not yet known to be on screen
 const PINGSIDE=new Map(); let pingNew=null;
 // the missions with an enemy frigate: what the boat is told about the layer goes by the mission, never by whether a frigate is still there
 const FRIGATE_MISSIONS=['gate','firstblood','hunted','strait','patrol'];
@@ -7307,11 +7311,11 @@ function onEvent(e){
     case 'ping':
       if(e.src==='own'){ pingRing(e.x,e.z,p.depth,260,2.8,0x9ff5d0,0); pingRing(e.x,e.z,p.depth,260,2.8,0x9ff5d0,0.35); sfxPing(); say('Active ping sent: a range on every echo. Everyone heard that.',1,4); }
       else{
-        const drone=e.src==='drone', ship=e.src==='ship'||drone; pingRing(e.x,e.z,e.sd!==undefined?e.sd:ship?3:GV.helo.dip,drone?120:ship?220:140,2.6,0xffd38a,0);
+        const drone=e.src==='drone', ship=e.src==='ship'||drone; pingRing(e.x,e.z,e.sd!==undefined&&e.d<GV.sonar.heard?e.sd:ship?3:GV.helo.dip,drone?120:ship?220:140,2.6,0xffd38a,0);
         // muffled, across the layer from a towed sonar: the same tone, lower and softer, with a longer tail
         if(e.d<2500) sfxTone(e.muffled?560:ship?760:1420,e.muffled?2.2:1.1,(e.muffled?0.09:0.16)*clamp(1-e.d/2500,0.06,1));
         if(e.d<2500&&e.muffled===undefined&&st.t-pingSayT>25){ pingSayT=st.t; say('Active sonar from the '+(drone?'drone':ship?'frigate':'helicopter')+', bearing '+brgText(e.x,e.z)+'.',1,3.5); }
-        // a towed sonar's line also says clear or muffled: at once when that changes for this frigate, otherwise as often as any. It counts only once it is on screen (see simStep).
+        // a towed sonar's line also says clear or muffled: at once when that changes for this frigate, otherwise as often as any. It counts only once it is on screen (see pingShown).
         else if(e.d<2500&&e.muffled!==undefined&&!pingNew&&(PINGSIDE.get(e.id)!==e.muffled||st.t-pingSayT>25)){
           pingNew={id:e.id,muffled:e.muffled,text:'Active sonar from the frigate, bearing '+brgText(e.x,e.z)+'. '+(e.muffled?'Muffled: the layer is between you.':'Clear: it is on your side of the layer.')}; say(pingNew.text,1,5); }
       }
@@ -7447,8 +7451,10 @@ function tickSim(dt){
   if(G.warp>1&&warpBlock()) setWarp(1,true);
   const n=SIM.pace(CLK,dt,G.warp); let i=0;
   while(i<n){ i++; if(simStep()){ CLK.acc=0; break; } }
-  return i;
+  pingShown(); return i;
 }
+// once the steps of a drawn frame are done: a sonar's line counts as said only if it is the one on screen. A more urgent line may have kept it off or taken its place; then it is tried again at the next ping.
+function pingShown(){ if(pingNew){ if(alertEl.textContent===pingNew.text){ PINGSIDE.set(pingNew.id,pingNew.muffled); pingSayT=G.st.t; } pingNew=null; } }
 function simStep(){
   if(TB.course!==null) autopilot();
   // the contact selected goes with every step. An order goes with one step and the next step carries none, so that the same order given twice is acted on twice.
@@ -7459,8 +7465,6 @@ function simStep(){
   SA=SB; SB=snap();
   { const st=G.st, p=st.player; if(!st.over&&st.t-MAP.lastT>=3){ MAP.lastT=st.t; MAP.trail.push([p.x,p.z]); if(MAP.trail.length>320) MAP.trail.shift(); } if(!st.over) wfNote(); }
   const ev=G.sim.events; let drop=false; for(let i=0;i<ev.length;i++){ if(G.warp>1&&SIM.isThreat(ev[i],G.st)) drop=true; onEvent(ev[i]); } ev.length=0;
-  // a more urgent line may have kept it off, or taken its place in this same step: then it is tried again at the next ping
-  if(pingNew){ if(alertEl.textContent===pingNew.text){ PINGSIDE.set(pingNew.id,pingNew.muffled); pingSayT=G.st.t; } pingNew=null; }
   if(drop) setWarp(1,true);
   return drop;
 }
@@ -7752,7 +7756,7 @@ else window.addEventListener('resize',resize);
 if(TEST){
   // for automated checks: the page draws, but only stepFrames moves the game on
   window.__G={createSim:SIM.createSim,input:input,cam:cam,
-    stepFrames(n){ n=Math.max(0,Math.floor(n)||0); for(let i=0;i<n;i++) simStep(); return G.st.t; },
+    stepFrames(n){ n=Math.max(0,Math.floor(n)||0); for(let i=0;i<n;i++){ simStep(); pingShown(); } return G.st.t; },
     run(dt){ return tickSim(dt); }, order:order, setCard:setCard, setSettings:setSettings, setPreset:setPreset, tapPlot:tapPlot, get fc(){ return {open:FC.open,set:FC.set,waiting:FC.q.length}; }, noCourse(){ TB.course=null; }, get said(){ return SAID; }, setWarp:setWarp, fireWarn:fireWarn, act:act, get eye(){ return EYE; }, eyeSet:eyeSet, get focus(){ return FOC; },
     start(seed,mission){ start(seed,isMission(mission)?mission:'firstblood'); return G.st.seed; },   // the staged checks play First Blood unless they name a mission
     setMap:setMap, setScope:setScope, setMast:setMast, setDmg:setDmg, get dmgOpen(){ return DM.open; }, get leap(){ return DM.leap; }, mapZoom:mapZoom, layout:layout, missions:MISSION_IDS, allMissions:ALL_IDS, control:control,   // control(dt) reads the held keys and buttons, as the real loop does

@@ -702,6 +702,12 @@ if (want('towed')) {
     const r = both(up => [-10, 10, 0].map(off => { const w = stage(up); w.d = 2000; w.depth = w.st.layer + off; w.until(20, () => w.pings() > 0); const e = w.ev.find(q => q.type === 'ping' && q.src === 'ship'), h = w.st.heard.find(q => q.src === 'ship');
       return !!e && !!h && e.up === up && e.muffled === ((off > 0) === up) && e.sd === w.st.layer + (up ? -T.above : T.below) && h.up === up && h.ship === w.s.id; }));
     parts.push([all(r, q => all(q, x => x)), 'a ping from the towed sonar says its side, muffled or clear (level with the layer counts as above) and its depth, and the heard entry its ship and side (' + r.map(q => q.join(' ')).join(', ') + ')']); }
+  { // many helicopters pinging do not push a frigate's last ping out of the log before its 40 seconds are up
+    const r = both(up => { const g = createSim({ mission: 'hunted', seed: 1 }), st = g.state, f = st.ships.find(q => q.kind === 'frigate'), p = st.player; g.step(STEP, {}); f.tow.up = up; f.guard = true; f.speed = 5; f.pingT = 0; p.x = f.x + 2000; p.z = f.z; g.step(STEP, {});
+      const mine = () => st.heard.filter(h => h.ship === f.id), had = mine().length; let dips = 0; f.pingT = 1e9;
+      for (let i = 0; i < 40; i++) { for (const h of st.helos) { h.phase = 'dip'; h.pt = 0; h.pingT = 0; h.x = p.x + 1500; h.z = p.z; } g.events.length = 0; g.step(STEP, {}); dips += g.events.filter(e => e.type === 'ping' && e.src === 'dip').length; }
+      const kept = mine().length, size = st.heard.length, order = st.heard.every((h, i) => !i || h.t >= st.heard[i - 1].t); st.t += 41; for (let i = 0; i < 30; i++) g.step(STEP, {}); return { had, dips, kept, size, order, gone: mine().length }; });
+    parts.push([all(r, q => q.had === 1 && q.dips > 30 && q.kept === 1 && q.size <= 24 && q.order && q.gone === 0), 'a frigate\'s last ping stays in the log for its 40 seconds through ' + r.map(q => q.dips).join(', ') + ' newer helicopter pings (kept ' + r.map(q => q.kept).join(', ') + ' of a log of ' + r.map(q => q.size).join(', ') + ', then gone)']); }
   { // every other source carries none of it: in the Convoy with its escorts searching, a mission with a helicopter, and with the sonar not fitted
     const KEYS = ['up', 'muffled', 'sd'], seen = {}; let bad = 0, entries = 0;
     const listen = (sim, secs, inp, tag) => { const st = sim.state; for (let i = 0; i < secs * 30 && !st.over; i++) { if (st.friend) st.friend.threatened = true; sim.step(STEP, inp(st));

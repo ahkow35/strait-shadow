@@ -2778,7 +2778,7 @@ const TOW_PAGE = `window.__tow={
   ping(i,up,deep){ const f=this.fr(), list=[].concat(i); this.deep=!!deep; this.hush(); this.hold(); __G.stepFrames(1);
     for(const k of list){ const s=f[k]; s.guard=true; s.tow.up=Array.isArray(up)?up[k]:up; s.speed=5; s.pingT=0; }
     this.hold(); __G.stepFrames(1); this.hush(); return this.alert(); },
-  cross(deep){ __G.said.length=0; this.deep=deep; this.wait(0.2); return __G.said.find(m=>/the layer/.test(m))||''; },
+  cross(deep){ this.deep=deep; this.wait(0.2); const a=this.alert(); return /^(Above|Below) the layer/.test(a)?a:''; },
   alert(){ return document.getElementById('alert').textContent; },
   lines(){ return __G.said.filter(m=>/^Active sonar from the/.test(m)).length; },
   marks(){ const t=document.querySelector('#dslide .track').getBoundingClientRect(), l=document.getElementById('d-layer').getBoundingClientRect(), y=(l.top+l.bottom)/2;
@@ -2856,6 +2856,10 @@ async function towed() {
     // both pinging in the same step: one line, and the other frigate's answer is said at its next ping
     await ev('__tow.world("strait")'); const n1 = await ev('__tow.lines()'); await ev('__tow.ping([0,1],[true,false],false)'); const one = await ev('__tow.lines()'); await ev('__tow.wait(4)'); const second = await ev('__tow.ping(1,[true,false],false)');
     note(one === n1 + 1 && MUFFLED.test(second), tag + ': two frigates pinging in one step give one line, and the second is said at its next ping', { one: one - n1, second });
+    // the same with the two pings one step apart inside one drawn frame: the player sees only what is there when the frame is drawn
+    await ev('__tow.world("strait")'); const inFrame = await ev('(function(){ const f=__tow.fr(); __tow.hush(); __tow.hold(); __G.stepFrames(1); f.forEach((s,i)=>{ s.guard=true; s.tow.up=i===0; s.speed=5; s.pingT=i*0.05; }); __tow.hold(); const n=__G.run(0.12); __tow.hush(); return {n,a:__tow.alert(),heard:__G.sim.state.heard.length}; })()');
+    await ev('__tow.wait(4)'); const unseen = CLEAR.test(inFrame.a) ? 1 : 0, late = await ev('__tow.ping(' + unseen + ',[true,false],false)');
+    note(inFrame.n >= 3 && inFrame.heard === 2 && (unseen ? MUFFLED : CLEAR).test(late), tag + ': two frigates pinging in one drawn frame: the one whose line was not seen is said at its next ping', { inFrame, late });
     // two marks, on opposite sides and then on the same side, both to be seen
     await ev('__tow.ping(0,[true,false],false); __tow.wait(2); __tow.ping(1,[true,false],false)'); await frames(3); const opp = await ev('__tow.marks()');
     await closeUp('tw05-gauge-two-frigates-opposite-' + tag, 'dslide');
@@ -2871,6 +2875,11 @@ async function towed() {
     const first = await mine(); note(first.ok, tag + ': each side on the plot stands by its own frigate\'s ping, or is tied to it by a line', first.q);
     const bad = []; for (const [i, l] of [[[-2200, 0], [2200, 0]], [[2200, 0], [-2200, 0]], [[-2600, 300], [-700, 500]], [[900, -1500], [2600, -1200]], [[0, -2600], [0, -900]], [[-500, -1500], [500, -1500]], [[-900, 1500], [900, 900]]].entries()) { await ev('__tow.put(' + JSON.stringify(l[0]) + ',' + JSON.stringify(l[1]) + ')'); const r = await mine(); if (!r.ok) bad.push([i, r.q]); if (i === 5) await shot('tw06-plot-two-frigates-close-' + tag); }
     note(bad.length === 0, tag + ': and so in seven other arrangements of the two', bad);
+    // zoomed in, a ping off the plot or under a panel leaves no side behind at the edge, where it would read as another contact's
+    const zoom = []; for (const [a, b, n] of [[[2900, 0], [-150, 100], 1], [[2900, 0], [-2900, 0], 0], [[0, -2900], [100, 150], 1]]) { await ev('__G.map.span=1000; __tow.put(' + JSON.stringify(a) + ',' + JSON.stringify(b) + ')'); await frames(4);
+      const t = (await ev('__tow.placed()')).map(q => q.t).filter(q => /pinged here|^ping /.test(q)), side = (await ev('__tow.beside()')).filter(q => q); zoom.push({ n, t, near: n === 0 || side.some(q => q.own <= 12 || q.tied) }); if (zoom.length === 1) await shot('tw06-plot-zoomed-in-' + tag); }
+    note(zoom.every(q => q.t.length === q.n && q.near), tag + ': zoomed in, only a ping that is on the plot has its side written there', zoom);
+    await ev('__G.map.span=8000; 1');
     await ev('__G.setMap(false); __tow.wait(2); __tow.ping(0,[true,true],false); __tow.wait(2); __tow.ping(1,[true,true],false)'); await frames(3); const same = await ev('__tow.marks()');
     await closeUp('tw07-gauge-two-frigates-same-' + tag, 'dslide');
     note(same.length === 2 && same.every(q => q.cls === 'up' && q.inside && q.above && q.shown) && same[0].r <= same[1].x, tag + ': two frigates on the same side give two marks side by side', same);
@@ -2882,17 +2891,24 @@ async function towed() {
     note(mapd.length === 1 && mapd[0] === 'dipping sonar pinged here', tag + ': a newer ping without a side is named as before, with no side', mapd);
     await ev('__G.setMap(false); 1');
     // crossing the layer: the three answers, first long and then short, going down and going up
-    const cross = await ev('(function(){ const o={}, run=(k,up)=>{ __tow.world("gate"); if(up!==null){ __tow.ping(0,up,false); __tow.wait(8); } const a=__tow.cross(true); __tow.wait(1); if(up!==null) __tow.ping(0,up,true); __tow.wait(8); const b=__tow.cross(false); o[k]=[a,b]; }; run("above",true); run("below",false); run("none",null);'
-      + ' __tow.world("gate"); __tow.ping(0,true,false); __tow.wait(41); o.old=__tow.cross(true); __tow.world("gate"); for(const s of __tow.fr()) s.out=true; o.gone=__tow.cross(true);'
-      + ' o.other={}; for(const m of ["duel","convoy","shakedown"]){ __tow.world(m); const a=__tow.cross(true); __tow.wait(1); const b=__tow.cross(false); __tow.wait(1); o.other[m]=[a,b,__tow.cross(true)]; } return o; })()');
+    // the words are read from the alert line itself, so each crossing waits for the line to be free
+    const free = async () => { await ev('__G.effects.say("",2,0.001); 1'); await frames(3); }, go = async deep => { await free(); return ev('__tow.cross(' + deep + ')'); };
+    const pair = async up => { await ev('__tow.world("gate")'); if (up !== null) await ev('__tow.ping(0,' + up + ',false); __tow.wait(8)'); const a = await go(true); await ev('__tow.wait(1)'); if (up !== null) await ev('__tow.ping(0,' + up + ',true)'); await ev('__tow.wait(8)'); return [a, await go(false)]; };
+    const cross = { above: await pair(true), below: await pair(false), none: await pair(null), other: {} };
+    await ev('__tow.world("gate"); __tow.ping(0,true,false); __tow.wait(41)'); cross.old = await go(true);
+    // a frigate put out of action just after a ping: that ping was heard and still counts, until it is 40 seconds old
+    await ev('__tow.world("gate"); __tow.ping(0,true,false); for(const s of __tow.fr()) s.out=true; __tow.wait(5)'); cross.gone = [await go(true)]; await ev('__tow.wait(36)'); cross.gone.push(await go(false));
+    for (const m of ['duel', 'convoy', 'shakedown']) { await ev('__tow.world("' + m + '")'); const a = await go(true); await ev('__tow.wait(1)'); const b = await go(false); await ev('__tow.wait(1)'); cross.other[m] = [a, b, await go(true)]; }
     note(cross.above[0] === 'Below the layer: the frigate\'s sonar was last heard on the other side, so it hears you poorly. A dipping sonar still reaches.' && cross.above[1] === 'Above the layer. Frigate sonar last heard on your side.', tag + ': crossing with the sonar above: the other side going down, your side going up', cross.above);
     note(cross.below[0] === 'Below the layer: the frigate\'s sonar was last heard on your side, so it can hear you well. A dipping sonar still reaches.' && cross.below[1] === 'Above the layer. Frigate sonar last heard on the other side.', tag + ': crossing with the sonar below: your side going down, the other side going up', cross.below);
-    note(cross.none[0] === 'Below the layer: no recent ping, so the frigate\'s sonar could be on either side. A dipping sonar still reaches.' && cross.none[1] === 'Above the layer. No recent ping.' && /no recent ping/.test(cross.old) && /no recent ping/.test(cross.gone), tag + ': with no ping, an old one, or the frigate gone, it says there is no recent ping', [cross.none, cross.old, cross.gone]);
+    note(cross.none[0] === 'Below the layer: no recent ping, so the frigate\'s sonar could be on either side. A dipping sonar still reaches.' && cross.none[1] === 'Above the layer. No recent ping.' && /no recent ping/.test(cross.old) && /last heard on the other side/.test(cross.gone[0]) && cross.gone[1] === 'Above the layer. No recent ping.', tag + ': with no ping or an old one it says there is no recent ping; a ping from a frigate since put out of action counts for its 40 seconds', [cross.none, cross.old, cross.gone]);
     note(Object.values(cross.other).every(q => q[0] === 'Below the layer: sonar hears badly across the layer.' && q[1] === 'Above the layer.' && q[2] === 'Below the layer.'), tag + ': a mission with no enemy frigate says only that sonar hears badly across the layer', cross.other);
     await ev('__tow.world("gate"); __tow.ping(0,true,false); __tow.wait(1)'); await quietLine(); await ev('__tow.cross(true)'); await frames(3); await shot('tw09-crossing-the-layer-' + tag);
     note(await ev('__h.overlaps(' + JSON.stringify(HUD) + ')').then(o => o.length === 0) && await ev('__tow.wide()'), tag + ': the long crossing line overlaps no panel and nothing scrolls sideways', await ev('__h.overlaps(' + JSON.stringify(HUD) + ')'));
     // under water the ring spreads from the sonar's depth, and from just under the surface for a ping without one
     const rings = await ev('(function(){ __tow.world("gate"); __tow.ping(0,true,false); const a=__G.rings.slice(-1)[0]; __tow.world("gate"); __tow.ping(0,false,false); const b=__G.rings.slice(-1)[0]; __tow.world("gate"); __G.sim.events.push({type:"ping",src:"ship",x:0,z:0,d:500,id:9}); __G.stepFrames(1); return [a,b,__G.rings.slice(-1)[0]]; })()');
+    const far = await ev('(function(){ const o=[]; for(const up of [true,false]){ __tow.world("gate"); const st=__G.sim.state, s=__tow.fr()[0], n=st.heard.length; s.guard=true; s.tow.up=up; s.speed=5; s.pingT=0; st.player.x=s.x+3500; st.player.z=s.z; __G.stepFrames(1); o.push([__G.rings.slice(-1)[0],st.heard.length-n]); } return o; })()');
+    note(far.every(q => q[0] === 3 && q[1] === 0), tag + ': a ping too far off to be heard does not show the sonar\'s depth by its ring', far);
     note(rings[0] === 37 && rings[1] === 53 && rings[2] === 3, tag + ': the ping ring starts at the sonar\'s depth (37 m above a 45 m layer, 53 m below), and as before without one', rings);
     // the sound: muffled is lower, softer and longer; mute silences both
     await ev('window.dispatchEvent(new Event("pointerdown")); 1'); await sleep(500);
