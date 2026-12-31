@@ -7074,7 +7074,7 @@ function drawMap(){
   MAP.trail.forEach((q,i)=>{ if(i) g.lineTo(X(q[0]),Y(q[1])); else g.moveTo(X(q[0]),Y(q[1])); }); g.lineTo(bx,by); g.stroke(); g.setLineDash([]);
   if(G.table) tableCourse(g,bx,by,label);
   g.save(); g.translate(bx,by); g.rotate(-RS.h); g.fillStyle='#e6f0ee'; g.beginPath(); g.moveTo(11,0); g.lineTo(-7,5.5); g.lineTo(-4,0); g.lineTo(-7,-5.5); g.closePath(); g.fill(); g.restore();
-  if(!G.table||TB.wf){ drawWaterfall(g); used.push(MAP.wfBox); }   // on the tabletop the bearing history is asked for from the menu
+  const wf=!G.table||TB.wf; if(wf){ drawWaterfall(g); used.push(MAP.wfBox); }   // on the tabletop the bearing history is asked for from the menu
   // the panels lie over the chart, so a label under one could not be read
   const panels=[];
   if(G.table) for(const r of TB.solid) panels.push(r);
@@ -7088,8 +7088,8 @@ function drawMap(){
     // a label that finds no free place is tried again in its short form, if it has one. One that says a frigate's side must also stand clearly nearer its own ping
     // than another's, because the wrong side of the layer beside a frigate is worse than none; only when no place does that is any free place taken. One that
     // is not right beside its ping is tied to it by a thin line.
-    // A side is written only for a ping that can be seen on the plot: at the edge, for one beyond it, it would read as another contact's.
-    if(q.own){ const [x,y]=q.own; if(x<0||x>W||y<0||y>H||panels.some(u=>meets([x,y,x,y],u))) continue; }
+    // A side is written only for a ping that can be seen on the plot, not one beyond its edge or covered by a panel or the bearing history: there it would read as another contact's.
+    if(q.own){ const [x,y]=q.own; if(x<0||x>W||y<0||y>H||(wf?panels.concat([MAP.wfBox]):panels).some(u=>meets([x,y,x,y],u))) continue; }
     let hit=null, txt=q.t, w=0, base=0; const forms=q.alt?[[q.t,1],[q.alt,1]]:[[q.t,1]]; if(q.own) forms.push([q.alt,0]);
     for(const [t,strict] of forms){
       txt=t; w=g.measureText(t).width; base=q.al==='center'?q.x-w/2:q.al==='right'?q.x-w:q.x;

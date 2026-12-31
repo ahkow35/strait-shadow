@@ -2790,7 +2790,10 @@ const TOW_PAGE = `window.__tow={
   // how far each side's label is from its own frigate's latest ping on the plot, and from the other frigate's; and whether a line ties it to its own
   beside(){ const st=__G.sim.state, F=__G.free, M=__G.map, k=F.r/M.span, last={}, p=st.player; for(const e of st.heard) if(e.up!==undefined) last[e.ship]=e;
     const at=Object.values(last).map(e=>({up:e.up,x:F.cx+(e.x-p.x-M.panX)*k,y:F.cy+(e.z-p.z-M.panZ)*k})), off=(r,q)=>Math.round(Math.hypot(q.x-Math.max(r[0],Math.min(r[2],q.x)),q.y-Math.max(r[1],Math.min(r[3],q.y))));
-    return at.map(q=>{ const l=M.rects.find(r=>/ping/.test(r[4])&&r[4].indexOf(q.up?'above':'below')>=0); return l?{side:q.up?'above':'below',own:off(l,q),other:off(l,at.find(o=>o!==q)),tied:!!l[5]}:null; }); },
+    return at.map(q=>{ const l=M.rects.find(r=>/ping/.test(r[4])&&r[4].indexOf(q.up?'above':'below')>=0); return l?{side:q.up?'above':'below',own:off(l,q),other:at.length>1?off(l,at.find(o=>o!==q)):null,tied:!!l[5]}:null; }); },
+  // one frigate's latest ping moved to a point of the plot, in pixels from its corner; whether the bearing history is drawn over that point
+  spot(x,y){ const st=__G.sim.state, F=__G.free, M=__G.map, k=F.r/M.span, p=st.player, e=st.heard.filter(q=>q.up!==undefined).pop(); e.x=p.x+M.panX+(x-F.cx)/k; e.z=p.z+M.panZ+(y-F.cy)/k; e.t=st.t; st.heard.splice(0,st.heard.length,e);
+    const b=M.wfBox; return (!__G.table.on||__G.table.wf)&&x>b[0]&&x<b[2]&&y>b[1]&&y<b[3]; },
   // the two latest pings moved to these places, in metres east and south of the boat
   put(a,b){ const st=__G.sim.state, p=st.player, last={}; for(const e of st.heard) if(e.up!==undefined) last[e.ship]=e; const l=Object.values(last); [a,b].forEach((q,i)=>{ l[i].x=p.x+q[0]; l[i].z=p.z+q[1]; }); st.heard.splice(0,st.heard.length,l[0],l[1]); return l.length; },
   wide(){ return document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth; },
@@ -2886,6 +2889,14 @@ async function towed() {
     // one frigate: one named ping, with its side; a ping from the helicopter is named as before
     await ev('__tow.world("gate"); __tow.ping(0,false,false); __tow.labels()'); await frames(6); const map1 = (await ev('__tow.placed()')).map(q => q.t).filter(t => /pinged here|^ping /.test(t)); await shot('tw08-plot-one-frigate-' + tag);
     note(map1.length === 1 && /^(frigate pinged here, below|ping below) the layer$/.test(map1[0]), tag + ': with one frigate the newest ping\'s label says below the layer', map1);
+    // wherever that ping lies on the plot, its label is right by it or tied to it; one the bearing history covers has none, not even just below the panel's edge
+    const spots = { hid: 0, shown: 0, tied: 0, bad: [] }, wf = await ev('__G.map.wfBox.slice()'), drawn = await ev('!__G.table.on||__G.table.wf'), at = [];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 7; j++) at.push([w * (i + 0.5) / 8, h * (j + 0.5) / 7]);
+    if (drawn) for (const f of [0.2, 0.5, 0.8]) at.push([wf[0] + (wf[2] - wf[0]) * f, wf[3] - 3], [wf[0] + (wf[2] - wf[0]) * f, wf[3] + 6]);
+    for (const [x, y] of at) { const hid = await ev(`__tow.spot(${x},${y})`); await frames(2); const l = (await ev('__tow.beside()'))[0];
+      if (hid) spots.hid++; else if (l) { spots.shown++; if (l.tied) spots.tied++; }
+      if (hid ? l : l && !(l.own <= 12 || l.tied)) spots.bad.push({ x: Math.round(x), y: Math.round(y), hid, l }); }
+    note(spots.bad.length === 0 && spots.shown >= 15 && (!drawn || spots.hid >= 3), tag + ': one frigate\'s label is right by its ping or tied to it all over the plot, and is left out where the bearing history covers the ping', spots);
     await ev('(function(){ const st=__G.sim.state, p=st.player; st.heard.push({src:"dip",x:p.x-900,z:p.z+900,t:st.t}); __G.stepFrames(1); })(); 1'); await frames(6);
     const mapd = (await ev('__tow.placed()')).map(q => q.t).filter(t => /pinged here|^ping /.test(t));
     note(mapd.length === 1 && mapd[0] === 'dipping sonar pinged here', tag + ': a newer ping without a side is named as before, with no side', mapd);
