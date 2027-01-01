@@ -1,230 +1,155 @@
-# Plan: Convoy rework (the narrows, the raider and the drone raid)
+# Plan: the enemy frigate's towed sonar
 
-Source: the approved design, `tasks/2026-12-03-convoy-narrows-design.md`. That document is the spec. This plan only orders the work and pins down the terms the tests must check. There is no VISION.md in this repo, so there is no fit check. The previous plan (stage 2, the Convoy, PRs #7 to #9) is done and stays in git history.
+Source: the approved design, `tasks/2026-12-29-frigate-towed-sonar-design.md` (approved by the owner 2026-12-29). That document is the spec. This plan was approved by the owner on 2026-12-30. This plan orders the work, pins down the terms the tests must check, and records what a full trial run found. There is no VISION.md in this repo, so there is no fit check. No readiness scan: the last builds were in this same code. The previous plan (the Convoy rework, PRs #14 and #15) is done and stays in git history.
 
-PR 1: PR #14 (merged 2026-12-04). PR 2: PR #15 (draft)
+- [ ] PR 1: rules, cues, words and tests (built 2026-12-30: draft pull request from branch `towed-sonar-1`, waiting for the owner's review)
+- [ ] PR 2: the model (door, cable, body)
+- [ ] Publish both together, on the owner's "go", then sync the site copy in its own small PR
 
-**Proposed mode:** one build now, as two pull requests in sequence, the second built after the first merges (not stacked), as in stage 2.
-- Each is built by a background builder on its own branch, checked by the main session, and opened as a draft PR.
+**Proposed mode:** one build now, as two pull requests in sequence. The second is built after the first merges, not stacked.
+- Each is built on its own branch by a background builder, checked by the main session, and opened as a pull request. PR 1 opens as a draft.
 - Nothing is published to here.now until the owner says "go".
-- Free Patrol and the five other named missions do not change. The byte-for-byte `unchanged` test guards them in both PRs.
-- **This overrides the design's section 12** (one PR at medium risk): the plan critique showed the new pieces are big enough to want their own PR and tests first.
 
-**Approach (main session's call, after the plan critique):** the raider's missiles do **not** share the boat's missile list. They live in a new list of things in the air, with the attack drones, created only by the new mission and by test setups, the way the MRCV's drones already have their own list. The escorts' defence against that list is its own function. It reuses the existing defence numbers (reaction time, defence-missile count and timing, gun chances) but none of the existing missile or defence functions changes.
-- **Why:** the boat's missile list is boat-only in many places on the page (the camera, the Update button, the map, the messages) and in the simulation (steering, the end of silent running, hit credit, statistics). Sharing it would mean restructuring all of those under six shipped missions.
-- **Cost:** the shot, tracer and shoot-down effects look missiles up in the boat's list, so the new list draws its own, reusing the same drawing helpers.
-- **Unchanged on purpose:** in today's Convoy the friendly frigate also shoots at the boat's own missiles (accepted in PR #9). That stays as it is.
+## What the trial found (2026-12-29, throwaway copy, the real test suite)
 
-## PR 1: the raider, the air raid and the cheap defence layers (new pieces, tested in test setups)
+The whole rule set, including the two rules the design's trial left out, was run through every section of the sim suite. Nothing in the repo was changed.
 
-No existing mission uses anything in this PR.
-- **The raider:** a new ship kind with its own model; `addShip` must not turn it into a frigate.
-  - **Two-stage classification, kept to the raider:** it carries a "looks like" kind of merchant. Every table keyed by ship kind (sound signature, draft for strikes, class names, the neutral check) reads the raider as a merchant. Sound, however long, classifies it only as a merchant. A periscope look within a set close range (about 2 km, builder to tune) reveals it as the raider. Any new field sits only on the raider and on its own track; no existing ship or track gains a key.
-  - It is never neutral: hitting it never brings the neutral penalty, classified or not.
-  - It has no anti-submarine weapon. One torpedo or one of the boat's missiles puts it out of action. Nothing else can.
-- **The air list:** attack drones and the raider's missiles. Each is sent at a convoy ship within the raider's reach. A target gone means retargeting the nearest remaining convoy ship, or ditching if none is left. A raider put out of action launches nothing more; what is already in the air flies on.
-- **Air hits:** a drone or raider missile that reaches its target marks the ship as air-damaged, a separate record from hit points. Air damage never changes hit points or speed (every movement rule slows a ship that has lost any hit points, so using hit points would turn one leak into a time-out). It shows as smoke and a message.
-- **The escorts' defence against the air list,** on the frigate and the MRCV, in a fixed order each step (gun, jamming, laser, defence missile), the first success ending the threat:
-  - **gun:** a chance each second against a drone or missile within reach;
-  - **jamming:** a drone within reach has a chance each second to lose its way and ditch;
-  - **laser:** one drone at a time, out of action after a set time on it;
-  - **defence missiles:** only ever at a raider missile, never at a drone. They come from the frigate's existing count, so firing at raider missiles leaves fewer for the boat's missiles (fair: they are on the same side).
-- **The MRCV's jamming of the raider:** within a set distance, the raider's launch interval grows.
-- **What the captain sees:**
-  - The raider looks like any merchant until revealed, then hostile.
-  - Drones and raider missiles appear on the map only once an escort reports them (within its radar reach), never from the launch point. A launch is drawn as an area, never the exact ship.
-  - None of them drive the boat's missile camera, the Update button or the boat's missile messages.
-- **Models and effects:**
-  - The raider: merchant hull, container stacks with upright canisters among them, a white radar dome, a small gun mount, flying-wing drones on trailers. No name, slogan, hull number or flag.
-  - The attack drone; tracers; a laser beam; a jammed drone tumbling into the sea; smoke on an air-damaged ship. Reuse the existing drawing helpers. Non-gory throughout.
-  - The raider's model never falls back to another ship's; a test asserts it.
-- **Acceptance tests (test setups only):**
-  - The raider launches at a convoy ship in reach, and stops when put out of action.
-  - Each layer brings down drones.
-  - No defence missile is ever fired at a drone.
-  - Air damage never changes hit points or speed.
-  - Sound never classifies the raider beyond merchant; a close periscope look reveals it.
-  - A hit on an unrevealed raider brings no neutral penalty.
-  - The Archer's torpedoes never hit the raider (they skip their own side).
-  - `unchanged` passes, Convoy included.
+**Holds as designed**
+- Pass marks, 40 games each, at the 10 m setting chosen below: Gate 100% with a listening player; with today's players First Blood 93%, Hunted 83%, Strait 85%. Silent Hunt 68%, Convoy 63% and Shakedown 100% have no enemy frigate and are as on `main`.
+- The layer protects equally both ways up. Tracked while crossing: sonar above, boat above 40% and below 1%; sonar below, boat below 34% and above 1%.
+- Listening players clear every pass mark too (see the table below).
+- Every other balance row, the missile balance, helicopter, damage, replay, sides, friendly, raider and Convoy sections pass untouched.
+- Shakedown, Silent Hunt, Convoy and the friendly-frigate game match `main` step for step.
 
-## PR 2: the Convoy rework (refined 2026-12-04, after PR 1 merged)
+**New, and it changes the plan**
+1. **The shallow-water rule weakens the Gate test's gap.** Shoals push the guard's sonar up in a fifth to a quarter of games, so "above" is the more common side and staying deep pays better than the design's table said. How much room the sonar asks for below the layer decides how often:
 
-PR 1 is merged, so this section is now written against what it actually built:
-- the raider already launches by itself;
-- an escort within sight already reports each launch as an area on the plot;
-- the escorts' gun, jamming, laser and defence-missile layers already work;
-- an MRCV within its jamming range already slows the raider's launches;
-- things in the air already never make a frigate turn bow-on, because bow-on only looks at the boat's own missiles.
+   | Gate, 200 games each | Wins | Firmly tracked |
+   |---|---|---|
+   | Listens, 10 m of room asked for | 95% | 6% |
+   | Always deep, 10 m | 58% | 43% |
+   | Always shallow, 10 m | 39% | 64% |
+   | Listens, 25 m of room asked for | 94% | 7% |
+   | Always deep, 25 m | 66% | 35% |
+   | Always shallow, 25 m | 30% | 72% |
 
-PR 2 puts these pieces into the Convoy and changes the escorts' movement, the stars, the text and the tests. **Built on its own branch from the new main, checked by the main session, and opened as a draft pull request. Nothing is published.**
+   The design asks for a gap of at least 25 points both ways. At 10 m the smaller gap is 37 points, at 25 m only 28. **The build starts at 10 m:** the sonar hangs just under the layer.
+2. **A slow listener fails.** A test player that listens but crosses above the layer at the old slow pace won only 90% of the pass-mark games. The Gate player must cross briskly on whichever side is good, not only below.
+3. **One more existing check depends on the side:** the shrimp-bed check holds a boat near the surface beside a frigate. The test must hold that frigate's sonar above the layer.
+4. **Listening pays in Hunted as well,** which the design did not expect. First Blood and Strait hardly move, as it said. 10 m of room, 150 games per row on other seeds; the last column is the 40 pass-mark games:
 
-### Layout (all distances are starting values for the builder to tune against the balance rows)
+   | Mission | Player | Wins | Mean time tracked | Pass-mark games |
+   |---|---|---|---|---|
+   | First Blood | today's | 90% | 63 s | 93% |
+   | First Blood | listens | 89% | 55 s | 95% |
+   | First Blood | always deep | 87% | 60 s | not run |
+   | Hunted | today's | 84% | 162 s | 83% |
+   | Hunted | listens | 96% | 165 s | 95% |
+   | Strait | today's | 91% | 68 s | 85% |
+   | Strait | listens | 91% | 62 s | 90% |
+   | Strait | always deep | 90% | 67 s | not run |
 
-- **The route** stays as it is: 10 km, in a random direction east or west, at 12 knots, with the five merchants in two columns.
-- **The narrows** is the stretch of the route from about 3 km to 5 km along it. The plot shows it as a marked band across the route, labelled "The narrows", with the two posts as small marks. No land is drawn.
-- **The posts** are at the middle of the narrows (4 km along), about 1.2 km either side of the route. Which post is the frigate's and which the MRCV's is random, and the intelligence report names both.
-- **Escorts at the start:** each escort starts at its post, not beside the convoy, so the convoy sails toward its umbrella.
-- **The Archer** waits just past the narrows where it waits today: 7.4 to 8.4 km along the route and 1.7 to 1.9 km off it, on the MRCV's side. It creeps about there as today, with six torpedoes.
-- **The raider** sails toward the convoy on a lane 3 km off the route on the frigate's side, starting about 12.5 km along it (beyond the route's end), at its merchant speed. **Two ordinary merchants** sail lanes near it (8 to 13 km along, 2 to 4 km off, either side), so the player has to pick the right ship. Today's other traffic (a lane merchant well to the other side, a trawler) stays.
-- **Measured before the build (2026-12-04, 10 seeds, idle player, escorts pinned at their posts):**
-  - The first draft above (narrows at 4–6 km, Archer at 6.5–7.5 km, raider 8–12 km) failed. The raider launched at the frigate's post 16 s in, and the Archer fired on the MRCV at its post as early as 30 s.
-  - The layout as now written works:
-    - The first launch comes at 316 to 439 s, as the lead merchant reaches 2.3 to 3.1 km along, just before the narrows.
-    - The Archer's first torpedo comes at 687 s or later, always at a merchant.
-    - The boat starts 1.7 to 2.3 km from the nearer post. The balance rows show whether that is too close.
-  - These geometry changes keep every rule part 1 shipped: the raider still aims at the nearest convoy ship, and the Archer still listens for every convoy ship.
-- **Random numbers:** the raider and the new traffic use the raider's own random stream, added in PR 1, so nothing else in the mission's draw order shifts more than it must.
+5. **Dropping five missions from the step-for-step comparison would gut it.** Without them it no longer meets several kinds of event it is required to compare (masts seen, evasions, collisions, scores and others). The fix is below, and it is stronger than the design asked for.
 
-### Holding a post
+## PR 1: rules, cues, words and tests
 
-This is a new mode in the shared frigate movement. It is switched on only by a post the new Convoy gives a ship, so Strait's escorts and every other mission run exactly the same code path as before.
+### Rules
+- **Where the record lives:** a new record on the enemy frigate, made on its first step rather than when the ship is created. Two existing tests create a frigate and only then mark it as a friend; making it early would give those friends a towed sonar.
+- **A "fitted" setting** in the tuning table, on in the game. With it off, no frigate gets the record and every rule falls through to today's code. Only the tests turn it off. No menu, no saved setting.
+- **One question, asked in one place:** how well does this ship hear right now. Listening, noisemakers and hearing a launch all use the same answer, so they cannot drift apart. While the ship is too fast or changing depth the answer is one tenth of the basic reach, in place of the loss for speed.
+- **No blind side:** a ship with the new record has no loss of hearing astern. Every other ship keeps today's.
+- **One rule for the layer:** a boat on the other side from the sonar gets today's reduced share. The Archer, the MRCV, the drones and the friendly frigate keep their own existing rule.
+- **The due ping waits, it is not lost:** the ping clock runs on while the ship is too fast or changing depth, and the ping goes out on the first step it can.
+- **The random starting side** comes from a new stream of its own. Nothing else draws from it.
+- **What the record holds:** the side, and the seconds left in a change (zero when in place), besides the 40-second count. The sonar's depth is worked out from those two, so PR 2 needs nothing new from the sim.
+- **What a heard ping holds:** the frigate's ping step writes one entry with the ship, the sonar's side and the time. The ping event also carries clear or muffled and the sonar's depth. Only pings from a ship with the record get these fields. Entries still drop out after 40 seconds, as today.
+- **An echo off a noisemaker** does not count as finding the boat, so the ping rule must report which of the two it plotted.
 
-**What wins, in order:**
-1. dodging a torpedo it knows of (unchanged);
-2. bow-on to the boat's own missile (unchanged);
-3. an evasion still running (unchanged);
-4. holding the post:
-   - it steers back to the post and slows to a hold within it;
-   - it may go after a firm submarine contact, but only while the contact is within 2 km of the post, and it turns back once the contact is farther than that;
-   - things in the air never move it.
+### Cues
+- **The sim decides clear or muffled,** at the moment of the ping, and sends it with the ping. The page only shows it. A ping from any other source carries nothing new and is shown exactly as today.
+- **Reach is as today:** the sound and the alert line within 2.5 km, the map and the gauge mark within 3 km.
+- **The changed answer must really be shown.** Today a lower-priority line is silently dropped while a more urgent one is up. So the page remembers an answer only once its line has actually appeared; a dropped one is tried again at the next ping. It keeps **one remembered answer per frigate**, cleared at every new game: with a single shared one, two frigates on opposite sides made the answer "change" 379 times instead of 100 over 40 Strait games.
+- **Gauge mark:** one per frigate, from that frigate's latest ping, fading over the 40 seconds the ping stays on the map.
+- **Map label:** adds the side for the newest ping. When two frigates have pinged recently, each has its own label.
+- **Muffled sound:** the same tone, lower and softer with a longer tail, through the existing sound helpers. It must respect mute.
+- **Time compression is unchanged:** a changed answer does not drop it. The first ping after a quiet spell still does, as today.
 
-**Leaving the post:** once the narrows is passed, the frigate takes up the close escort station it has today, beside the first convoy merchant still in action.
-
-### The MRCV's chase
-
-The MRCV keeps its own movement branch and gains a chase. It never learns which ship is the raider:
-- **From its post,** at the first launch area an escort reports, it leaves the post and heads for the newest launch area.
-- **Near the area,** it circles at about 1.5 km from the area's centre. The jamming from PR 1 works whenever the real raider is within the jamming range, whether or not the MRCV "knows" it.
-- **It rejoins** behind the convoy along the route, and holds its route there as today, once the raider is out of action or the narrows is passed, whichever comes first.
-- **It has no weapon that hurts the raider.**
-- **Its submarine-hunting drones** keep working from wherever it is.
-
-### Escorts engaged
-
-While an escort is engaged (the definition below), it searches less:
-- its active-sonar ping gap doubles;
-- a frigate's helicopter is not sent out on a new sortie, though one already flying carries on.
-
-These are the builder's starting values, and a balance row checks that the effect shows.
-
-### Win, loss and stars
-
-- **Lose:** any convoy ship sunk, escorts included (unchanged), or the time limit.
-- **Win:** the Archer out of action, or the convoy through.
-  - "Convoy through" now counts the convoy merchants still in action only, not the escorts.
-  - The last-torpedoes rule is unchanged and never waits for anything in the air.
-- **When the mission ends,** everything in the air stops with it, as PR 1 already does.
-- **Stars:**
-  1. convoy through, no ship sunk (a win);
-  2. no damage to the boat;
-  3. the raider sunk by the boat before the mission ended.
-- **Stars already earned are kept as they are,** with no change to saved data.
-
-### Text
-
-- **The intelligence report:** "The frigate holds the north post and the combat vessel the south post at the narrows. A raider disguised as a merchant may be among the traffic beyond them." (Wording to fit the page; north and south as today.)
-- **The briefing** is rewritten for posts at the narrows, the air raid and the raider. It says plainly that putting the Archer out of action ends the mission, so the raider must be sunk first to earn the third star.
-- **Help:**
-  - the Convoy line is updated for posts at the narrows;
-  - one new line for the raider and the air raid: it looks and sounds like a merchant, only a close periscope look shows what it is, the escorts shoot down what it sends, and it cannot hurt the boat.
-- **No weapon model names.**
+### Words
+All the places listed in the design's section 6.5, plus the tabletop versions of the same lines, and the Hunted line in `game/DESIGN.md`. The Shakedown prompts stay: that exercise has no enemy.
 
 ### Tests
+- **Step-for-step comparison, made stronger than the design asked.** Two parts:
+  - **Sonar not fitted, all eight missions,** the missile games and the friendly-frigate game must match `main` step for step. This proves that nothing outside the new rules moved, and keeps every required event in the comparison. The trial already passes this.
+  - **Sonar fitted:** Shakedown, Silent Hunt, Convoy and the friendly-frigate game must match `main` step for step.
+  - The two parts can be run separately (about 153 and 94 seconds in the trial), and each prints which form it ran.
+  - The "not fitted" part is only needed while `main` has no towed sonar. Once it has, all eight missions are compared as they are. The test works this out for itself, so PR 2 needs no change to it. PR 2 is accepted only on a run that printed "all eight missions, sonar fitted", which needs the local `main` updated after PR 1 merges.
+- **Convoy joins the comparison for good.** It was left out while its layout was being replaced.
+- **Players:** the Gate, First Blood, Hunted and Strait players choose their depth from the side of the last ping heard. The Gate player also crosses briskly on either side. They may read only what is on screen: pings heard, the layer depth, their own depth. Until a ping with a side is heard they play as today.
+- **Listening pays:** the Gate player, 200 games each listening, always deep and always shallow. Both gaps at least 25 points of "firmly tracked".
+- **The layer row** is restated both ways up, holding the sonar on one side; at least 20 points each way.
+- **The shrimp-bed check** holds the sonar above the layer.
+- **New rule checks:**
+  - no ping while too fast or changing depth, and listening reach then is one tenth of the basic reach;
+  - a boat astern of an enemy frigate is heard as well as one ahead, and the friendly frigate and the MRCV still lose hearing astern;
+  - the due ping comes within a second of the ship slowing;
+  - both starting sides within 40 to 60% over 400 seeds, counted at the first step and before any shoal moves it;
+  - the choice of side is the same for an unheard deep boat and an unheard shallow one;
+  - the 40 seconds restart for each of listening, own ping and a heard launch, and do not restart for a mast, radar, a torpedo, a noisemaker or the boat's own ping;
+  - a frigate over a shoal raises its sonar and does not lower it there, and one whose 40 seconds ran out over the shoal lowers it once there is room;
+  - a frigate put out of action while changing depth stops changing and never pings again.
+- **Reported, not a pass mark:** time tracked in First Blood and Strait for a listening player and an always-deep one.
+- **In the browser,** at 1280×800 and 390×844: gauge mark both sides, map label, both alert lines, the dropped-line case above, every rewritten text, mute, and 60 frames per second.
+- **Every existing browser stage that plays one of the five missions is run again.** If one breaks because the game now runs differently, the repair may change its seed, its scripted steering or which side the sonar is held on, never what it asserts.
 
-**The guard test, changed on purpose:**
-- Convoy is removed from the `unchanged` comparison, since the mission is replaced.
-- The comparison must still produce every event it requires (including an Archer afloat with a light torpedo running) from the other six missions alone. If one is now missing, the builder adds a test setup that produces it, rather than dropping the requirement.
+## PR 2: the model
 
-**The Convoy rules, rewritten for the new layout,** keeping every property that still applies:
-- the convoy is five merchants, the frigate and the MRCV, none neutral;
-- "threatened" is set as today;
-- the last-torpedoes cases;
-- identify-yourself;
-- friendly fire by torpedo and missile;
-- a convoy ship is shown as a friend only once classified;
-- the Archer's target picture follows the nearest convoy ship;
-- the torpedo-into-the-middle and loiterer rows, re-set for the new layout.
-
-**New rules:**
-- each escort starts at its post. Until the narrows is passed, the frigate is never more than 2.3 km from its post (2 km of chase plus margin) except while dodging a torpedo;
-- the MRCV leaves its post only after the first reported launch, and rejoins after the narrows is passed or the raider is out;
-- nothing in the air ever turns an escort bow-on;
-- convoy through with an escort still short of the end line is a win;
-- star 3 is given only when the boat sank the raider. A raider put out of action any other way does not count, and the test checks that nothing else can do it;
-- sinking the Archer ends the mission even with the raider afloat, and star 3 is then not given;
-- the narrows, both posts and the launch areas are drawn as marks, and the raider is never marked exactly before it is revealed.
-
-**Scripted players:**
-- today's sensible hunter, re-aimed at the Archer's new waiting place;
-- a second player that goes for the raider first: it closes on the launch area at periscope depth, looks within the reveal range, fires a torpedo at the revealed raider, then hunts the Archer.
-
-**Browser checks:**
-- the narrows, posts and launch areas drawn on the plot at 1280×800 and 390×844;
-- the end card shows the new third-star text;
-- the frame rate holds about 60 fps during a real Convoy raid (not a test setup), on desktop and phone;
-- **the stale-screen case left NOT RUN in PR 1:** select the raider while it still shows as a merchant, reveal it with a close periscope look, and check the selection, the contact list and the fire-control target all switch to the raider without a stale merchant entry left behind.
+- The two-part stern door, cable and body, as in the design's section 6.6. The body is drawn at the sonar's current depth and moves over the 30 seconds of a change.
+- The ping ring starts from the drawn body once there is one. In PR 1 it starts under the ship at the sonar's depth.
+- The Convoy's friendly frigate has the same door, shut. A ship with no record is drawn shut, which also covers the moment before the first step.
+- Out of action: the cable hangs slack.
+- **Tests:** every mission matches `main` step for step. In the browser at both sizes: door open and shut, body above and below the layer and mid-change, the slack cable, the view from the torpedo camera, no weapon names, numbers or flags, and 60 frames per second with two frigates in view.
 
 ## Definitions (what the tests check)
 
-- **Convoy merchant:** one of the five cargo ships. **Convoy ship:** a convoy merchant, the frigate or the MRCV.
-- **Sunk:** out of action. Any convoy ship sunk, escorts included, loses the mission, as today.
-- **Air-damaged:** hit by a drone or raider missile. A record of its own, separate from hit points; it never changes hit points or speed.
-- **Convoy through:** every convoy merchant still in action has crossed the route's end line. The escorts need not cross it.
-- **Raider sunk (star 3):** the raider out of action by the boat's torpedo or missile, before the mission ended. Nothing else can put it out of action.
-- **Raid in progress:** from the raider's first launch until nothing from the air list is in the air and the raider has not launched for 60 s (figure the builder's to tune).
-- **Raider revealed:** classified as the raider through a periscope look within the close range. Sound alone never gets further than "merchant".
-- **Escort engaged** (not "busy": every ship already has a `busy` field meaning a defence missile is in the air): a raid is in progress and something from the air list is within that escort's gun reach.
-- **At its post:** an escort within 300 m of its post (figure the builder's to tune).
-- **The narrows passed:** the last convoy merchant still in action has crossed the far end of the narrows.
-
-## Balance rows
-
-Pass marks are the design's, over 40 seeds unless stated:
-- A scripted sensible player (hunts the Archer, as today's) wins at least 50%.
-- A scripted raider-first player sinks the raider in at least 25%, wins at least 40%, and earns star 3 (raider sunk and a win) in at least 20%.
-- Engaged escorts search less: across the sensible player's seeds, escort pings plus helicopter sorties per minute while engaged are lower than while not engaged.
-- An idle player loses or fails in every seed of the sample.
-- 200 random-input runs end cleanly: no NaN, no exception, always ends.
-- Across every run of every row: no convoy ship sunk by a drone or missile, and no defence missile fired at a drone.
-- The existing torpedo-into-the-convoy and loiter rows, re-set for the new layout, keep their marks.
+- **Enemy frigate:** a ship of kind frigate whose side is the opposing force at its first step.
+- **Working speed:** 11.5 m/s. **Too fast** is any speed above it, whatever the reason.
+- **Working time:** steps in which the sonar is in place and the ship is not too fast.
+- **Hunting:** the picture the frigate acts on is at the "searching an area" level or higher.
+- **Found the boat by its own sonar:** any detection of the boat by this ship's own listening (even a bearing), an echo of its own ping plotted on the boat, or this ship hearing the boat's launch.
+- **The 40 seconds:** working time while hunting since the last such find. It returns to zero when the hunt ends and after a change of side. If it runs out over a shoal that keeps the sonar up, the count waits: the sonar goes down as soon as there is room, if the ship is still hunting and still has not found the boat.
+- **Room below the layer:** the seabed under the ship is at least 10 m deeper than the layer.
+- **Clear / muffled:** the boat is on the same / the other side of the layer as the sonar at the step of the ping. Level with the layer counts as above.
+- **Recent ping:** heard in the last 40 seconds, which is as long as the game keeps one today.
+- **Mission with an enemy frigate:** the five named in the design. This decides the layer message, so the message never tells the player whether a frigate is still there.
+- **Firmly tracked:** the threat word reached "tracked" or higher at any time in the game.
 
 ## Shared records
 
-Single player, one deterministic step at a time, so no two writers meet. The existing step order is kept: player; damage; ships and helicopters; sea life; weapons; missiles and defences; sensing and picture decay. Raider decisions and launches go with the ships; the air list and the escorts' defence against it go with missiles and defences; raider classification goes with sensing. When several defence layers could bring down the same threat in one step, they act in a fixed order (gun, jamming, laser, defence missile) and the first that succeeds ends it. The only browser-stored record is the existing settings and stars: earned stars are kept as they are, with no migration.
+Single player, one fixed step at a time, so no two writers meet. The frigate's record is written only by its own step, except the 40-second count, which its own sensing also resets. The existing order of a step stays. Within a frigate's step, the sonar's state is settled first, then movement, then the ping, so a ping always uses the side it is reported with. Nothing new is stored in the browser.
 
 ## Bad input and half-finished work
 
-- **A target gone:** something in the air retargets the nearest remaining convoy ship, or ditches.
-- **The raider sunk mid-raid:** no new launches; what is in the air flies on and is met as usual.
-- **The mission ends mid-raid:** everything in the air stops with the mission, as weapons in the water do today.
-- **Old recorded inputs** for the old Convoy no longer replay the same game; that is accepted, since the mission is replaced.
-- **A launch with no depth choice** is Shallow, as today.
+- **No record on a ship** (friend, cargo, the moment before the first step): today's rules, today's drawing.
+- **A ping with no side:** shown as today, no gauge mark, and it does not count as a recent ping for the layer message.
+- **Out of action or removed mid-change:** the change stops where it is.
+- **A shoal reached mid-change downward:** the change finishes, then the sonar is raised again.
+- **Old recorded inputs** for the five missions no longer replay the same game. Accepted: the rules changed.
+
+## If a target is missed
+
+As the design says: only this design's own numbers may move (timings, working speed, the one-tenth hearing, the 10 m of room). Otherwise stop and report. Never weaken an enemy, a pass mark or an existing test to get there.
 
 ## Testing and run time
 
-The full sim suite takes about 400 s since PR 1; the new rows add more. The main session runs it in the background and reads the result when it ends. Browser checks run outside the sandbox, at 1280×800 and 390×844, with frame-rate measurement during a raid (60 fps target, drones in the air capped so the phone holds it).
+The sim suite is run as separate sections side by side. In the trial the slowest section took under three minutes that way. Browser checks need the sandbox off. No type-checker or linter is configured in this repo, so the pull requests must say so.
 
 ## Risk
 
-- **PR 1: medium.** New kinds, a new list and effects that no shipped mission uses; the `unchanged` test guards all seven missions.
-- **PR 2: medium.** It replaces a shipped mission, adds a post mode to the shared frigate movement and changes the guard test on purpose.
-
-Both get a cross-model review if the owner authorises one.
+- **PR 1: medium.** It changes five of eight modes. A second-model review is recommended if the owner authorises one.
+- **PR 2: low.** Drawing only, guarded by the full step-for-step comparison.
 
 ## Suggestions (not in scope; for the owner's approval only)
 
-- A short recorded playthrough of the raid for the owner to judge the feel before publishing.
-- A one-time hint when the raider first launches: "Launches seen beyond the narrows. The raider is among the traffic."
-- Later, the raider in Free Patrol as an occasional enemy.
-
-## Plan critique
-
-A fresh-context reviewer (Opus, high effort) critiqued this plan on 2026-12-03. Its findings are folded in above:
-- the friendly frigate already shoots at the boat's missiles in today's Convoy, so a side rule in shared defence code would not be behaviour-neutral;
-- the page treats every missile as the boat's, so the raider's missiles get their own list (its suggested alternative, which removes the old structural PR 1);
-- losing any hit points slows a ship, so air damage is a separate record;
-- classification has one stage today, so the raider's two-stage reveal is listed as PR 1 scope;
-- PR 2 changes the guard test on purpose; a star-3 row and an "engaged" measure were added;
-- the order between holding a post and the frigate's other moves, the end of the MRCV's chase, when air threats appear on the map, and the clash with the existing `busy` field are now defined;
-- this plan overrides the design's one-PR stage plan.
+- **What a sonar specialist would add:** the frigate's own noise raising the depth at which it hears best, and a dead zone close in. Both make the game harder to read; not recommended now.
+- **The rawest material to check against:** the owner playing the Gate once, sound on and once muted, before publishing. Scripted players cannot say whether "muffled" is obvious to an ear.
+- **Outside check:** a short recorded Gate run with both kinds of ping, for the owner to hear before "go".

@@ -173,7 +173,11 @@ button:disabled{opacity:.45;cursor:default}
 #d-now{position:absolute;left:0;right:0;top:0;height:3px;margin-top:-1px;background:var(--ink)}
 #d-knob{position:absolute;left:-3px;right:-3px;top:0;height:12px;margin-top:-6px;border:2px solid var(--buoy);border-radius:3px}
 #d-layer{position:absolute;left:0;right:0;top:0;height:0;margin-top:-1px;border-top:2px dashed #a8dcff}
-#d-layer::after{content:'layer';position:absolute;right:1px;top:2px;font:500 8px/1 var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:#d6eeff}
+#d-layer::after{content:'layer';position:absolute;right:1px;top:9px;font:500 8px/1 var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:#d6eeff}
+/* where an enemy frigate's last ping came from: an amber arrow on its side of the layer, pointing at the dashed line; one per frigate, side by side */
+.d-ping{position:absolute;z-index:1;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;filter:drop-shadow(0 0 1px #000)}
+.d-ping.up{margin-top:-9px;border-top:7px solid #ffc247}
+.d-ping.down{margin-top:2px;border-bottom:7px solid #ffc247}
 .keys{position:absolute;left:50%;bottom:var(--sb);transform:translateX(-50%);margin:0;padding:7px 12px;font:400 12px/1.5 var(--f-body);color:var(--ink-dim);width:max-content;max-width:calc(100% - 530px);text-align:center}
 .keys b{font:700 11px/1 var(--f-mono);color:var(--ink)}
 
@@ -726,7 +730,7 @@ body.table #tset:not(.m) #ts-tubes,body.table #tset:not(.m) #ts-cancel{display:n
         <li><b>Sea life.</b> Whales, dolphins and schools of fish are sonar contacts too, and they also start Unknown. Listening finds no shaft rate, only irregular sounds, and classifies them as Biologic; a whale is heard only while it sings. Hold fire: a torpedo that goes off among whales or dolphins costs a star, ends the mission on Hard, and costs 150 points in Free Patrol. With sea life ahead, Fire must be pressed twice.</li>
         <li><b>Shrimp beds.</b> Snapping shrimp crackle over every shoal: the map dots their beds. Over one, anything that only listens hears you far less well, and you hear far less yourself. A ping, yours or theirs, is not affected.</li>
         <li><b>Stay quiet.</b> Speed makes noise, steeply above Half. Going fast near the surface is louder still. Silent running halves your noise but holds you at Slow and stops reloading. Quiet is strong, not perfect: an active ping, a dipping sonar or a sonobuoy close by can still find you.</li>
-        <li><b>Use the layer.</b> The dashed line on the depth gauge is a layer of colder water. Below it the frigate's hull sonar hears you poorly. The helicopter lowers its sonar through the layer, so it still can.</li>
+        <li><b>Use the layer.</b> The dashed line on the depth gauge is a layer of colder water, and sonar hears badly across it. An enemy frigate tows its sonar above or below the layer and sometimes changes side, so neither depth is always safe. A clear ping means its sonar is on your side; a muffled one means the layer is between you. The amber arrow by the dashed line shows which side the last ping came from. While the frigate sprints, or its sonar is changing depth, it hears very little and does not ping. The helicopter's dipping sonar reaches you on either side.</li>
         <li><b>Plot.</b> The map draws each sound as a bearing line. Bearings taken on a steady course give no range. Change course and fire control works out a solution: where the contact is, its course and its speed. The ellipse shows how unsure the position still is, and the arrow is the course fire control predicts. A ping or a look through the periscope gives a fix at once, and gives you away. Drag the map to look around; Centre brings it back to your boat. The small strip on the map is the bearing history: every sound leaves a trace, newest at the top, so a trace that slides sideways is a contact whose bearing is changing.</li>
         <li><b>Solution.</b> Fire control grades each solution None, Poor, Fair or Good, and gives the range, course and speed with their likely error. The strip of dots under them is the bearing residuals, measured less predicted: dots along the middle line mean the solution fits. If you know better, hold a course or a speed by hand; Auto hands it back, and Restart fit drops the old bearings. A grade is fire control's own opinion: it can be wrong, most of all just after the target turns, so watch for "Target may have turned". If the dots scatter, the target may have turned: restart the fit before firing. Turning to sharpen a solution can cost you the wire.</li>
         <li><b>Shoot.</b> Choose a target: Fire then aims the torpedo by its solution, ahead of the target. With no target, or no solution yet, it runs along the bow. The torpedo settings are chosen before the launch and cannot be changed after it. Swim-out is quiet but slow to start; Impulse is fast and loud. Enable is how far it runs before its seeker listens. A Deep run is quieter, and passes under ships until it climbs. Search is what it does when it finds nothing: carry straight on, snake, or circle back once. A torpedo arms 300 m from the tube (a game value): nearer than that it passes harmlessly.</li>
@@ -878,6 +882,10 @@ const V={
   buoy:{max:6,life:240,range:900,close:230},
   sonar:{hull:3200,active:1700,guard:900,dip:650,dipPassive:1800,own:5000,heard:3000,torp:2500},
   layer:{min:50,max:80,hull:0.3,active:0.5,buoy:0.5,own:0.6},
+  // the enemy frigate's towed sonar (see stepTow). fit: false leaves every frigate with its old hull sonar (the tests use it). work: the fastest (m/s) it works at; deaf: the share of the reach left when it
+  // is faster or changing depth. wait: seconds of working, hunting and finding nothing before it tries the other side; move: seconds a change takes. above, below: how far off the layer it hangs.
+  // room: how much deeper than the layer the seabed must be for it to hang below (more than `below`).
+  tow:{fit:true,work:11.5,deaf:0.1,wait:40,move:30,room:10,above:8,below:8},
   mast:{see:6000,ship:5000,helo:3000,rise:25,fall:12},
   gate:{tracked:45,zone:350,near:350},
   cargo:{speed:5,hurt:3,turn:0.03,noise:0.5},
@@ -1147,7 +1155,7 @@ const MISSIONS={
     }},
   gate:{name:'Through the Gate',combat:true,timeLimit:900,life:['whale','dolphin','fish','fish'],
     objective:'Reach the exit zone to the north without staying tracked.',
-    brief:'A frigate guards a line across your route, pinging as it goes; the map shows the line it patrols. Its sonar reaches badly through the layer, so go under it, mind the shoals that push you back up, cross well astern of it and reach the exit zone to the north. The mission fails if they hold a firm position on you for more than 45 seconds in total.',
+    brief:'A frigate guards a line across your route, pinging as it goes; the map shows the line it patrols. Listen to its pings: a muffled one means the layer is between you, a clear one that its sonar is on your side. Keep the layer between you, mind the shoals that push you back up, cross behind it and well clear, and reach the exit zone to the north. The mission fails if they hold a firm position on you for more than 45 seconds in total.',
     stars(st,win){ return [[win,'Through the gate'],[win&&unhurt(st),'No damage'],[win&&st.stats.trackedT<1,'Never tracked']]; },
     setup(G){
       const st=G.st, rr=G.rr, zx=rr(-700,700);
@@ -1199,7 +1207,7 @@ const MISSIONS={
     }},
   hunted:{name:'Hunted',combat:true,timeLimit:360,keen:100,life:['whale','dolphin','fish'],
     objective:'Survive for 6 minutes, or put the frigate out of action.',
-    brief:'They already know where you are: a frigate and two helicopters are closing in. Get below the layer and open the range, release a noisemaker when a torpedo is in the water, then go quiet so they lose you. Last 6 minutes, or put the frigate out of action.',
+    brief:'They already know where you are: a frigate and two helicopters are closing in. Open the range and keep the layer between you and the frigate\'s sonar (a muffled ping means you have it), release a noisemaker when a torpedo is in the water, then go quiet so they lose you. Last 6 minutes, or put the frigate out of action.',
     stars(st,win){ return [[win,'Survived'],[win&&unhurt(st),'No damage'],[win&&byBoat(st.ships[0]),'Frigate out of action']]; },
     setup(G){
       const st=G.st, rr=G.rr, a=PI/2+rr(-0.9,0.9), d=rr(2000,2400), x=Math.cos(a)*d, z=-Math.sin(a)*d, la=a+PI/2;
@@ -1613,6 +1621,18 @@ function firePlan(launch,enable,deep,from,run,r,rs){
   return {lag:lag,reach:reach,max:max,enable:en,deep:deep===1&&!close,close:close,climbAt:en-up*1.05,beyond:r!==null&&rs!==null&&r-rs>reach};
 }
 
+// where a towed sonar hangs: just above or just below the layer on its side, and moving smoothly across while it changes (`up` stays the old side until the change is done)
+function towDepth(tow,layer){
+  const T=V.tow, a=layer-T.above, b=layer+T.below, from=tow.up?a:b;
+  return tow.mv>0?from+((tow.up?b:a)-from)*ease(1-tow.mv/T.move):from;
+}
+// a towed sonar hears next to nothing while its ship is too fast for it or it is changing depth
+const towDeaf=s=>!!s.tow&&(s.tow.mv>0||s.speed>V.tow.work);
+// how well a ship hears just now, as a share of its reach: less the faster it goes. Listening, noisemakers and hearing a launch all ask this.
+const hearNow=s=>towDeaf(s)?V.tow.deaf:clamp(1.15-0.065*s.speed,0.3,1);
+// whether the layer lies between a submarine (q) and the sonar of a surface hunter: a towed sonar has a side of its own, any other listens from above
+const across=(s,q)=>s.tow?q.below===s.tow.up:q.below;
+
 function createSim(opts){
   opts=opts||{};
   const own=(o,k)=>typeof k==='string'&&Object.prototype.hasOwnProperty.call(o,k);
@@ -1628,6 +1648,8 @@ function createSim(opts){
   const rng4=mulberry32((seed^0x2545f491)>>>0), rr4=(a,b)=>a+rng4()*(b-a);
   // and a fifth, for the raider and everything in the air, so that no mission without a raider ever draws from it
   const rng5=mulberry32((seed^0x7f4a7c15)>>>0), rr5=(a,b)=>a+rng5()*(b-a);
+  // and a sixth, only for the side a frigate's towed sonar starts on, so that it does not disturb how a mission is set up
+  const rng6=mulberry32((seed^0x6a09e667)>>>0);
   // fire control fits its solutions with this; a test may pass its own to see exactly what the solver is given
   const solver=typeof opts.solver==='function'?opts.solver:solveTrack;
   const events=[];
@@ -1920,10 +1942,11 @@ function createSim(opts){
   function luck(a,b){ let h=(Math.imul(a,73856093)^Math.imul(b,19349663)^seed)>>>0; h=Math.imul(h^(h>>>15),0x85ebca6b)>>>0; h=Math.imul(h^(h>>>13),0xc2b2ae35)>>>0; return ((h^(h>>>16))>>>0)/4294967296; }
   // a noisemaker of that side (the boat's unless given) within r of a point
   function decoyNear(x,z,r,side){ side=side||'player'; for(const dc of st.decoys) if(sideOf(dc)===side&&Math.hypot(dc.x-x,dc.z-z)<r) return dc; return null; }
-  // an active sonar echo: with a noisemaker of its own fizzing close to the submarine, half the time the echo they plot is the noisemaker
+  // an active sonar echo: with a noisemaker of its own fizzing close to the submarine, half the time the echo they plot is the noisemaker. True when it is the submarine that is plotted.
   function activeFix(tr,shown,sx,sz,q){
-    const p=q||st.player, dc=decoyNear(p.x,p.z,450,subSide(p));
-    if(dc&&rng()<0.5) detect(tr,shown,'fix',sx,sz,dc.x,dc.z); else detect(tr,shown,'fix',sx,sz,p.x,p.z);
+    const p=q||st.player, dc=decoyNear(p.x,p.z,450,subSide(p)), lured=!!dc&&rng()<0.5;
+    if(lured) detect(tr,shown,'fix',sx,sz,dc.x,dc.z); else detect(tr,shown,'fix',sx,sz,p.x,p.z);
+    return !lured;
   }
   // a noisemaker is the loudest thing around: unless they hold a firm, fresh position, it pulls their attention to itself
   function lure(tr,shown,dc){
@@ -1933,7 +1956,10 @@ function createSim(opts){
     if(tr.base<1){ tr.base=1; tr.cues=Math.max(tr.cues,1); if(shown&&st.stats.firstAlert<0) st.stats.firstAlert=st.t; }
   }
   // the boat's own sonar hears every active ping near it and can place it
-  function heardPing(src,x,z,d){ if(d<V.sonar.heard){ st.heard.push({src:src,x:x,z:z,t:st.t}); if(st.heard.length>24) st.heard.shift(); } }
+  // by: the ship that pinged, when it is one; a towed sonar's ping also tells which side of the layer it came from
+  function heardPing(src,x,z,d,by){ if(d<V.sonar.heard){ const h={src:src,x:x,z:z,t:st.t}; if(by&&by.tow){ h.ship=by.id; h.up=by.tow.up; } st.heard.push(h);
+    // at most 24 are kept; the oldest goes first, but never a frigate's latest one, which tells which side of the layer its sonar is on
+    if(st.heard.length>24) st.heard.splice(Math.max(0,st.heard.findIndex((e,i)=>e.up===undefined||st.heard.some((o,j)=>j>i&&o.ship===e.ship))),1); } }
   // side: whose lightweight torpedoes (none given: anyone's)
   function lightTorpAlive(side){ for(const t of st.torps) if(weaponOf(t)==='light'&&(!side||sideOf(t)===side)) return true; return false; }
   // only so many torpedoes of a side are in the water at once: one, except late in a Free Patrol
@@ -1963,10 +1989,10 @@ function createSim(opts){
   // A surface drone (see stepDrones) is given the same rule with V.drone.reach of the reach, and no radar or lookout: it only listens, and a torpedo coming in is no concern of its own.
   function shipSense(s,tr,shown,d,deep,q,again){
     const p=q||st.player, S=V.sonar, sub=s.kind==='submarine', dr=s.kind==='sdrone', rch=dr?V.drone.reach:1, eyes=!dr&&(!sub||s.depth<=V.mastDepth);
-    // hull sonar listening: deaf astern, deafened by the ship's own speed, and much worse at hearing a boat below the layer
-    const astern=Math.abs(wrap(brg(s.x,s.z,p.x,p.z)-s.h))>PI-0.6, hear=clamp(1.15-0.065*s.speed,0.3,1);
-    const R=S.hull*(sub?V.archer.sonar:1)*rch*Math.sqrt(Math.min(p.noise,2))*hear*(astern?0.35:1)*deep*((sub?p.below!==s.depth>st.layer:p.below)?V.layer.hull:1)*D.det;
-    if(d<R){ const x=d/R; if(rng()<0.5*Math.pow(1-x,1.2)){ detect(tr,shown,x<0.15?'fix':x<0.4?'area':'cue',s.x,s.z,p.x,p.z); if(sub&&!p.ship) s.pBelow=p.below; } }
+    // listening: a hull sonar is deaf astern (a towed one hears all round), every sonar is deafened by the ship's own speed, and much worse at hearing a boat across the layer
+    const astern=!s.tow&&Math.abs(wrap(brg(s.x,s.z,p.x,p.z)-s.h))>PI-0.6, hear=hearNow(s);
+    const R=S.hull*(sub?V.archer.sonar:1)*rch*Math.sqrt(Math.min(p.noise,2))*hear*(astern?0.35:1)*deep*((sub?p.below!==s.depth>st.layer:across(s,p))?V.layer.hull:1)*D.det;
+    if(d<R){ const x=d/R; if(rng()<0.5*Math.pow(1-x,1.2)){ detect(tr,shown,x<0.15?'fix':x<0.4?'area':'cue',s.x,s.z,p.x,p.z); if(sub&&!p.ship) s.pBelow=p.below; if(s.tow) s.tow.miss=0; } }
     // radar and lookouts see a boat on the surface, and now and then a mast
     if(eyes&&p.depth<V.surfaced&&d<7000&&rng()<0.2*D.det) detect(tr,shown,'fix',s.x,s.z,p.x,p.z);
     else if(eyes&&p.mast&&d<V.mast.ship&&rng()<(0.006+0.07*p.expo)*D.det){ detect(tr,shown,p.expo>0.6?'fix':'area',s.x,s.z,p.x,p.z); if(shown) emit('mastSeen',{by:'ship'}); }
@@ -2595,8 +2621,9 @@ function createSim(opts){
       for(const sh of st.ships){
         if(sh.out||!hostile(sh)) continue;
         const d=Math.hypot(p.x-sh.x,p.z-sh.z);
-        if(d<(inp.launch===0?K.swim.heard:T.launch)*clamp(1.15-0.065*sh.speed,0.3,1)*D.det&&rng()<0.85){      // a swim-out launch carries less far
+        if(d<(inp.launch===0?K.swim.heard:T.launch)*hearNow(sh)*D.det&&rng()<0.85){      // a swim-out launch carries less far
           detect(st.enemy,true,'area',sh.x,sh.z);
+          if(sh.tow) sh.tow.miss=0;
           if(sh.fleeT<=0){ sh.fleeT=35; sh.fleeH=brg(p.x,p.z,sh.x,sh.z); }
         }
       }
@@ -3184,6 +3211,15 @@ function createSim(opts){
   }
 
   /* ---------- frigate ---------- */
+  // The towed sonar's own step, before the ship moves or pings. It stays on its side while that works: after V.tow.wait seconds of working and hunting (tr) without a find of its own,
+  // it tries the other side. Over a shoal there is no room below the layer, so it comes up and stays up until there is. It never looks at how deep the boat is.
+  function stepTow(s,dt,tr){
+    const T=V.tow, w=s.tow, room=bedDepth(st.bed,s.x,s.z)>=st.layer+T.room;
+    if(tr.base<2) w.miss=0;
+    if(w.mv>0){ w.mv-=dt; if(w.mv<=0){ w.mv=0; w.up=!w.up; w.miss=0; } return; }
+    if(tr.base>=2&&s.speed<=T.work) w.miss+=dt;
+    if(w.up?room&&w.miss>=T.wait:!room||w.miss>=T.wait) w.mv=T.move;
+  }
   // tr: the picture it acts on (the shown one unless given; see picOf)
   function stepShip(s,dt,tr){
     const S=V.ship, p=st.player; tr=tr||st.enemy;
@@ -3215,6 +3251,9 @@ function createSim(opts){
       s.speed+=((s.hp<V.mrcv.hp?V.mrcv.hurt:s.convoy?V.convoy.speed:V.mrcv.speed)-s.speed)*(1-Math.exp(-dt*0.2));
     }
     else{
+      // an enemy frigate streams its towed sonar from its first step: not when it is made, since it may be marked a friend's after that
+      if(V.tow.fit&&!s.tow&&s.kind==='frigate'&&sideOf(s)==='opfor') s.tow={up:rng6()<0.5,mv:0,miss:0};
+      if(s.tow) stepTow(s,dt,tr);
       let wantH=s.h, wantV=S.patrol, PO=s.post&&!s.post.left?s.post:null;
       if(PO&&narrowsPassed()){ PO.left=true; s.escort=PO.then; PO=null; }      // the narrows is passed: the frigate leaves its post for the close escort station
       const th=s.threat?torpById(s.threat):null; if(s.threat&&!th) s.threat=0;
@@ -3265,17 +3304,20 @@ function createSim(opts){
         s.tubeCd=S.torpGap; st.stats.drops++; emit('shipFire',fromFriend({ship:s.id,id:t.id,x:t.x,z:t.z},s));
       }
       // active sonar, once it is searching an area or tracking; a ship on guard pings all the time on a short-range setting.
-      // Below the layer the pings reach only half as far. One ping can find each submarine it hunts; the boat hears it as it hears any other.
+      // Across the layer the pings reach only half as far. One ping can find each submarine it hunts; the boat hears it as it hears any other.
       // a friend's ship with the convoy threatened searches with its active sonar even before a picture tells it where
       const sweep=sideOf(s)==='friend'&&!!st.friend&&st.friend.threatened;
       if(tr.base>=2||s.guard||sweep){
         s.pingT-=dt;
-        if(s.pingT<=0){
+        if(s.pingT<=0&&!towDeaf(s)){      // the clock runs on while a towed sonar cannot ping: the ping goes out as soon as it can
           s.pingT=(tr.base>=3?6:tr.base===2||sweep?9:12)*(engaged(s)?V.post.engaged:1);
           const d=Math.hypot(p.x-s.x,p.z-s.z), sk=sinkOf(s);
-          emit('ping',fromFriend({src:'ship',id:s.id,x:s.x,z:s.z,d:d},s)); heardPing('ship',s.x,s.z,d);
-          eachSub(sideOf(s),q=>{ const dq=Math.hypot(q.x-s.x,q.z-s.z), Ra=(tr.base>=2||sweep?V.sonar.active:V.sonar.guard)*(q.below?V.layer.active:1)*D.det;
-            if(dq<Ra&&rng()<0.85*(1-dq*dq/(Ra*Ra))*(1-0.5*clamp((q.depth-30)/120,0,1))) activeFix(sk,sk===st.enemy,s.x,s.z,q); });
+          const pe={src:'ship',id:s.id,x:s.x,z:s.z,d:d};
+          // muffled: the layer is between a towed sonar and the boat
+          if(s.tow){ pe.up=s.tow.up; pe.muffled=across(s,p); pe.sd=towDepth(s.tow,st.layer); }
+          emit('ping',fromFriend(pe,s)); heardPing('ship',s.x,s.z,d,s);
+          eachSub(sideOf(s),q=>{ const dq=Math.hypot(q.x-s.x,q.z-s.z), Ra=(tr.base>=2||sweep?V.sonar.active:V.sonar.guard)*(across(s,q)?V.layer.active:1)*D.det;
+            if(dq<Ra&&rng()<0.85*(1-dq*dq/(Ra*Ra))*(1-0.5*clamp((q.depth-30)/120,0,1))&&activeFix(sk,sk===st.enemy,s.x,s.z,q)&&s.tow) s.tow.miss=0; });
         }
       }
     }
@@ -3725,7 +3767,7 @@ function isThreat(e,st){
   }
   return false;
 }
-return {createSim:createSim,MISSIONS:MISSIONS,V:V,shownKind:shownKind,LEVELS:LEVELS,MSG:MSG,hitText:hitText,STEP:STEP,wrap:wrap,bearing:brg,pace:pace,isThreat:isThreat,solveTrack:solveTrack,firePlan:firePlan,intercept:intercept,hullNoise:hullNoise,bandDepth:bandDepth};
+return {createSim:createSim,MISSIONS:MISSIONS,V:V,shownKind:shownKind,LEVELS:LEVELS,MSG:MSG,hitText:hitText,STEP:STEP,wrap:wrap,bearing:brg,pace:pace,isThreat:isThreat,solveTrack:solveTrack,firePlan:firePlan,intercept:intercept,hullNoise:hullNoise,bandDepth:bandDepth,towDepth:towDepth};
 })();
 
 </script>
@@ -6500,6 +6542,8 @@ const THREAT=['Undetected','Suspected','Searched for','Tracked','Under attack'];
 const compass=a=>((90-a*180/PI)%360+360)%360;
 const pad3=n=>('00'+n).slice(-3);
 const clock=s=>{ s=Math.max(0,Math.ceil(s)); return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2); };
+// the latest heard ping of each frigate that tows a sonar, by ship: the only place the page learns which side of the layer a sonar is on
+const sidedPings=()=>{ const m=new Map(); for(const e of G.st.heard) if(e.up!==undefined) m.set(e.ship,e); return m; };
 const brgText=(x,z)=>{ const p=G.st.player; return pad3(Math.round(compass(SIM.bearing(p.x,p.z,x,z)))%360); };
 const strongest=kind=>{ let b=null; for(const c of G.st.contacts) if(c.kind===kind&&(!b||c.sig>b.sig)) b=c; return b; };
 const trackOf=id=>{ for(const k of G.st.tracks) if(k.id===id) return k; for(const k of G.st.btracks) if(k.id===id) return k; return null; };
@@ -6602,7 +6646,7 @@ function say(msg,level,hold){ level=level||0; if(TEST){ SAID.push(msg); if(SAID.
 // first-time hints: each is shown once, the first time its control matters, and only when the alert line is free
 const HINTS_ON=!TEST||QS.get('hints')==='1', HINTS=[
   ['contact',()=>!!mainContact()&&G.st.t>4,()=>G.table?'Sonar contact: the line from the boat is its bearing. Bearings alone give no range: change course and fire control works one out. Tap the line to select the contact.':'Sonar contact: the dot on the ring. '+(touchMode()?'Press Map':'Press M')+' to plot it. Bearings alone give no range: change course and fire control works one out.'],
-  ['quiet',st=>st.enemy.level>=1,()=>'To be harder to hear: slow down, '+(touchMode()?'press Silent':'press C for silent running')+', and go below the layer: '+(touchMode()?'drag the depth gauge down.':'hold E.')],
+  ['quiet',st=>st.enemy.level>=1,()=>'To be harder to hear: slow down, '+(touchMode()?'press Silent':'press C for silent running')+', and get the layer between you and '+(FRIGATE_MISSIONS.includes(G.st.mission)?'the frigate\'s sonar (a muffled ping means you have done it)':'them')+': '+(touchMode()?'drag the depth gauge.':'hold Q or E.')],
   ['classify',st=>{ const c=mainContact(); return !!c&&!c.cls&&st.t>14; },()=>'Unknown contact: keep listening to classify it. You hear best slow and quiet. Neutral ships must not be hit.'],
   ['shoot',(st,p)=>{ const c=mainContact(); return !!c&&c.kind==='ship'&&!!c.cls&&!calm(c)&&p.readyT>0&&(c.sig>=0.27||(c.range>0&&c.range<2200)); },()=>'Close enough to shoot: '+(G.table?'tap the contact to make it the target, then press Fire. Fire control aims by its solution; with no target the torpedo runs along the bow.':touchMode()?'point the bow at the contact and press Fire.':'press N to make it the target, then Space. Fire control aims by its solution; with no target the torpedo runs along the bow.')],
   ['missile',st=>{ if(!SIM.MISSIONS[st.mission].combat||!G.sel) return false; const k=trackOf(G.sel); return !!k&&k.sol.g>=GV.missile.grade&&G.sim.plan(G.sel,input.launch,input.enable,input.runDepth).beyond; },()=>'Beyond torpedo reach: choose Missile (Y, or SET) and fire. It has no wire, and they will know where you launched.'],
@@ -6686,6 +6730,11 @@ function hud(dt){
   const f=v=>(clamp(v/GV.depthMax,0,1)*100).toFixed(1)+'%';
   setStyle(dCrush,'top',f(st.dmg.crush)); setStyle(dCrush,'display',st.dmg.crush<GV.depthMax?'':'none');
   setStyle(dNow,'top',f(RS.depth)); setStyle(dKnob,'top',f(input.depthCmd)); setStyle(dLayer,'top',f(st.layer)); setStyle(dBed,'height',(100-clamp((p.depth+p.under)/GV.depthMax,0,1)*100).toFixed(1)+'%');
+  { const a=Array.from(sidedPings().values()).sort((q,r)=>q.ship-r.ship), track=dLayer.parentNode, marks=track.getElementsByClassName('d-ping');
+    while(marks.length<a.length) track.appendChild(document.createElement('i')).className='d-ping';
+    for(let i=marks.length-1;i>=0;i--){ const m=marks[i], e=a[i];
+      if(!e){ m.remove(); continue; }
+      setClass(m,e.up?'d-ping up':'d-ping down'); setStyle(m,'top',f(st.layer)); setStyle(m,'left',(1+i*12)+'px'); setStyle(m,'opacity',clamp(1-0.8*(st.t-e.t)/40,0.2,1).toFixed(2)); m.dataset.ship=e.ship; } }
   dSlide.setAttribute('aria-valuenow',String(Math.round(input.depthCmd)));
   setClass($('t-silent'),''); $('t-silent').setAttribute('aria-pressed',input.silent?'true':'false');
   if(G.scope){
@@ -6942,7 +6991,13 @@ function drawMap(){
   for(const e of st.heard){ const a=st.t-e.t, x=X(e.x), y=Y(e.z), col=e.src==='dip'?'159,216,255':'255,194,71'; newest=e;
     g.fillStyle='rgba('+col+','+(0.75*(1-a/40)).toFixed(2)+')'; g.beginPath(); g.arc(x,y,3,0,TAU); g.fill();
     if(a<6){ g.strokeStyle='rgba('+col+','+(0.6*(1-a/6)).toFixed(2)+')'; g.lineWidth=1.5; g.beginPath(); g.arc(x,y,4+a*7,0,TAU); g.stroke(); } }
-  if(newest&&st.t-newest.t<20){ keep(X(newest.x),Y(newest.z),5); label((newest.src==='dip'?'dipping sonar':newest.src==='drone'?'drone':'frigate')+' pinged here',X(newest.x)+9,Y(newest.z)+13,newest.src==='dip'?'#9fd8ff':'#ffc247','left',4,true); }
+  // the newest ping is named; with two frigates heard, each one's latest is named too. A towed sonar's says which side of the layer it came from, and is never left out for want of room.
+  const sided=sidedPings(), tags=sided.size>1?Array.from(sided.values()):[]; if(newest&&st.t-newest.t<20&&!(sided.size>1&&newest.up!==undefined)) tags.push(newest);
+  for(const e of tags){ const side=e.up===undefined?'':(e.up?'above':'below')+' the layer', two=side?tags.filter(q=>q!==e&&q.up!==undefined).map(q=>[X(q.x),Y(q.z)]):[];
+    // a long one right of the middle reads leftwards, so that it stays clear of the edge and the panels there; two read away from each other
+    const x=X(e.x), lf=!!side&&(two.length?x<two[0][0]:x>cx);
+    keep(x,Y(e.z),5); label((e.src==='dip'?'dipping sonar':e.src==='drone'?'drone':'frigate')+' pinged here'+(side?', '+side:''),x+(lf?-9:9),Y(e.z)+13,e.src==='dip'?'#9fd8ff':'#ffc247',lf?'right':'left',side?8:4,!side,null,side?'ping '+side:undefined);
+    if(side){ const q=Q[Q.length-1]; q.own=[x,Y(e.z)]; q.not=two; } }
   // sonar tracks: every bearing heard is a line from where the boat was then; where the lines cross is where the contact probably is
   // Sea life is plotted the same way. Until it is classified it is drawn exactly as an unknown ship is; after that it has a colour and a marker of its own.
   TB.hits.length=0;
@@ -7019,7 +7074,7 @@ function drawMap(){
   MAP.trail.forEach((q,i)=>{ if(i) g.lineTo(X(q[0]),Y(q[1])); else g.moveTo(X(q[0]),Y(q[1])); }); g.lineTo(bx,by); g.stroke(); g.setLineDash([]);
   if(G.table) tableCourse(g,bx,by,label);
   g.save(); g.translate(bx,by); g.rotate(-RS.h); g.fillStyle='#e6f0ee'; g.beginPath(); g.moveTo(11,0); g.lineTo(-7,5.5); g.lineTo(-4,0); g.lineTo(-7,-5.5); g.closePath(); g.fill(); g.restore();
-  if(!G.table||TB.wf){ drawWaterfall(g); used.push(MAP.wfBox); }   // on the tabletop the bearing history is asked for from the menu
+  const wf=!G.table||TB.wf; if(wf){ drawWaterfall(g); used.push(MAP.wfBox); }   // on the tabletop the bearing history is asked for from the menu
   // the panels lie over the chart, so a label under one could not be read
   const panels=[];
   if(G.table) for(const r of TB.solid) panels.push(r);
@@ -7028,23 +7083,30 @@ function drawMap(){
   // now the labels
   g.font='500 11px "B612 Mono",monospace'; g.textBaseline='middle'; MAP.rects.length=0;
   Q.sort((a,b)=>b.pri-a.pri);
-  const meets=(r,u)=>r[0]<u[2]&&u[0]<r[2]&&r[1]<u[3]&&u[1]<r[3];
+  const meets=(r,u)=>r[0]<u[2]&&u[0]<r[2]&&r[1]<u[3]&&u[1]<r[3], off=(r,c)=>Math.hypot(c[0]-clamp(c[0],r[0],r[2]),c[1]-clamp(c[1],r[1],r[3]));
   for(const q of Q){
-    // a label that finds no free place is tried again in its short form, if it has one
-    let hit=null, txt=q.t, w=0, base=0;
-    for(const t of q.alt?[q.t,q.alt]:[q.t]){
+    // a label that finds no free place is tried again in its short form, if it has one. One that says a frigate's side must also stand clearly nearer its own ping
+    // than another's, because the wrong side of the layer beside a frigate is worse than none; only when no place does that is any free place taken. One that
+    // is not right beside its ping is tied to it by a thin line.
+    // A side is written only for a ping that can be seen on the plot, not one beyond its edge or covered by a panel or the bearing history: there it would read as another contact's.
+    if(q.own){ const [x,y]=q.own; if(x<0||x>W||y<0||y>H||(wf?panels.concat([MAP.wfBox]):panels).some(u=>meets([x,y,x,y],u))) continue; }
+    let hit=null, txt=q.t, w=0, base=0; const forms=q.alt?[[q.t,1],[q.alt,1]]:[[q.t,1]]; if(q.own) forms.push([q.alt,0]);
+    for(const [t,strict] of forms){
       txt=t; w=g.measureText(t).width; base=q.al==='center'?q.x-w/2:q.al==='right'?q.x-w:q.x;
-      const places=q.pos?q.pos.filter(c=>c[0]-w/2>=4&&c[0]+w/2<=W-4).map(c=>[c[0]-w/2,c[1]]):LABEL_STEPS.map(o=>[base+o[0]*(w/2+8),q.y+o[1]*13]);
+      const places=q.pos?q.pos.filter(c=>c[0]-w/2>=4&&c[0]+w/2<=W-4).map(c=>[c[0]-w/2,c[1]]):(q.own?PING_STEPS:LABEL_STEPS).map(o=>[base+o[0]*(w/2+8),q.y+o[1]*13]);
       for(const c of places){
         const x0=clamp(c[0],4,Math.max(4,W-w-4)), y=c[1]; if(y<8||y>H-8) continue;
         const r=[x0-3,y-7,x0+w+3,y+7]; if(used.some(u=>meets(r,u))) continue;
+        if(q.own&&strict&&q.not.some(o=>off(r,o)<off(r,q.own)+8)) continue;
         hit=r; break;
       }
       if(hit) break;
     }
     // a label that must show is put down where it stands, unless that is under a panel
     if(!hit){ if(q.drop||(G.table&&q.pri<6)) continue; const x0=clamp(base,4,Math.max(4,W-w-4)); hit=[x0-3,q.y-7,x0+w+3,q.y+7]; if(panels.some(u=>meets(hit,u))) continue; }
-    used.push(hit); MAP.rects.push([hit[0],hit[1],hit[2],hit[3],txt]);
+    const tie=!!q.own&&off(hit,q.own)>12;
+    used.push(hit); MAP.rects.push([hit[0],hit[1],hit[2],hit[3],txt,tie]);
+    if(tie){ g.strokeStyle=q.col; g.lineWidth=1; g.beginPath(); g.moveTo(q.own[0],q.own[1]); g.lineTo(clamp(q.own[0],hit[0]+3,hit[2]-3),clamp(q.own[1],hit[1],hit[3])); g.stroke(); }
     g.textAlign='left'; g.lineWidth=3; g.strokeStyle='rgba(6,28,37,0.9)'; g.strokeText(txt,hit[0]+3,hit[1]+7); g.fillStyle=q.col; g.fillText(txt,hit[0]+3,hit[1]+7);
   }
   setText(mInfo,'Layer at '+Math.round(st.layer)+' m, you are '+(p.below?'below':'above')+' · rings every '+far(step)+(p.mask>=0.3?' · over a shrimp bed: sonar masked':'')+(MAP.panX||MAP.panZ?' · moved':'')+(G.difficulty==='relaxed'?' · game held':''));
@@ -7090,6 +7152,8 @@ function tableCourse(g,bx,by,label){
 }
 // where a label may go, tried in order: its own place, then a line or two down or up, then to one side
 const LABEL_STEPS=[[0,0],[0,1],[0,-1],[0,2],[0,-2],[1,1],[-1,1],[1,-1],[-1,-1],[0,3],[0,-3],[2,0],[-2,0],[2,2],[-2,2],[2,-2],[-2,-2]];
+// the same for the labels that say a side, which have fewer places to choose from: nearest first
+const PING_STEPS=[0,-0.5,0.5,-1,1,-1.5,1.5,-2,2].flatMap(x=>[0,1,-1,2,-2,3,-3,4,-4].map(y=>[x,y])).sort((a,b)=>Math.abs(a[0])*2+Math.abs(a[1])-Math.abs(b[0])*2-Math.abs(b[1]));
 function wideView(){ document.body.classList.toggle('wide',G.map||G.scope); $('t-map').setAttribute('aria-pressed',G.map?'true':'false'); $('t-scope').setAttribute('aria-pressed',G.scope?'true':'false'); $('t-mast').setAttribute('aria-pressed',G.mastUp?'true':'false'); retable(); }
 function setMap(on){
   on=!!on&&G.running&&!G.st.over&&!TB.on; if(on===G.map) return;   // on a phone the plot is the table itself, not a view opened over the 3D picture
@@ -7178,6 +7242,10 @@ function tblEnd(e){
   mapC.addEventListener('wheel',e=>{ e.preventDefault(); if(e.timeStamp-wheelT>220){ wheelT=e.timeStamp; mapZoom(e.deltaY>0?1:-1); } },{passive:false}); }
 
 /* ---------- what happens on screen and in the speakers when the simulation reports something ---------- */
+// a frigate's towed sonar: whether the last line shown about it said muffled (by ship), and the line asked for in this drawn frame, not yet known to be on screen
+const PINGSIDE=new Map(); let pingNew=null;
+// the missions with an enemy frigate: what the boat is told about the layer goes by the mission, never by whether a frigate is still there
+const FRIGATE_MISSIONS=['gate','firstblood','hunted','strait','patrol'];
 let airSayT=-99, subK=0, pingSayT=-99, buoySayT=-99, mastSayT=-99, layerSaid=false, shrimpOn=false, shrimpSayT=-99;
 // the exercise's prompts name the control the player has in front of them
 const COACH={
@@ -7188,8 +7256,8 @@ const COACH={
   shoot:()=>(G.table?'Drag a course onto the target hulk to point the bow at it, then fire: ':'Point the bow at the target hulk and fire: ')+(touchMode()?'press Fire. Hold Wire L or Wire R':'press Space. Hold , or .')+' to steer the torpedo while its wire holds.'
 };
 const OPENING={firstblood:'The frigate is somewhere to the north. Close in quietly and listen.',gate:'The exit zone is to the north, past the line the frigate patrols. Open the map to plan the crossing.',
-  hunted:'They have you. Dive below the layer, turn away and open the range.',strait:'The high-value ship is coming down its route. Open the map, then close in below the layer.',patrol:'A frigate is on its way to your position. Listen for it.'};
-const OPENING_TABLE={gate:'The exit zone is to the north, past the line the frigate patrols. Both are marked on the plot.',strait:'The high-value ship is coming down the route marked on the plot. Close in below the layer.'};   // on the tabletop the map is already open
+  hunted:'They have you. Turn away, open the range and keep the layer between you and the frigate\'s sonar.',strait:'The high-value ship is coming down its route. Open the map, then close in quietly.',patrol:'A frigate is on its way to your position. Listen for it.'};
+const OPENING_TABLE={gate:'The exit zone is to the north, past the line the frigate patrols. Both are marked on the plot.',strait:'The high-value ship is coming down the route marked on the plot. Close in quietly.'};   // on the tabletop the map is already open
 // the Convoy's intelligence report: the side of the route whose post the escort frigate holds
 const flankOf=st=>{ const m=st.marks.find(k=>k.kind==='route'); return m&&m.esc<0?'north':'south'; };
 const shipName=kind=>kind==='hulk'?'hulk':kind==='mrcv'?'Victory-class combat vessel':kind==='cargo'?'high-value ship':kind==='merchant'?'merchant ship':kind==='fishing'?'fishing boat':kind==='submarine'?'submarine':kind==='raider'?'raider':'frigate';
@@ -7243,9 +7311,13 @@ function onEvent(e){
     case 'ping':
       if(e.src==='own'){ pingRing(e.x,e.z,p.depth,260,2.8,0x9ff5d0,0); pingRing(e.x,e.z,p.depth,260,2.8,0x9ff5d0,0.35); sfxPing(); say('Active ping sent: a range on every echo. Everyone heard that.',1,4); }
       else{
-        const drone=e.src==='drone', ship=e.src==='ship'||drone; pingRing(e.x,e.z,ship?3:GV.helo.dip,drone?120:ship?220:140,2.6,0xffd38a,0);
-        if(e.d<2500) sfxTone(ship?760:1420,1.1,0.16*clamp(1-e.d/2500,0.06,1));
-        if(e.d<2500&&st.t-pingSayT>25){ pingSayT=st.t; say('Active sonar from the '+(drone?'drone':ship?'frigate':'helicopter')+', bearing '+brgText(e.x,e.z)+'.',1,3.5); }
+        const drone=e.src==='drone', ship=e.src==='ship'||drone; pingRing(e.x,e.z,e.sd!==undefined&&e.d<GV.sonar.heard?e.sd:ship?3:GV.helo.dip,drone?120:ship?220:140,2.6,0xffd38a,0);
+        // muffled, across the layer from a towed sonar: the same tone, lower and softer, with a longer tail
+        if(e.d<2500) sfxTone(e.muffled?560:ship?760:1420,e.muffled?2.2:1.1,(e.muffled?0.09:0.16)*clamp(1-e.d/2500,0.06,1));
+        if(e.d<2500&&e.muffled===undefined&&st.t-pingSayT>25){ pingSayT=st.t; say('Active sonar from the '+(drone?'drone':ship?'frigate':'helicopter')+', bearing '+brgText(e.x,e.z)+'.',1,3.5); }
+        // a towed sonar's line also says clear or muffled: at once when that changes for this frigate, otherwise as often as any. It counts only once it is on screen (see pingShown).
+        else if(e.d<2500&&e.muffled!==undefined&&!pingNew&&(PINGSIDE.get(e.id)!==e.muffled||st.t-pingSayT>25)){
+          pingNew={id:e.id,muffled:e.muffled,text:'Active sonar from the frigate, bearing '+brgText(e.x,e.z)+'. '+(e.muffled?'Muffled: the layer is between you.':'Clear: it is on your side of the layer.')}; say(pingNew.text,1,5); }
       }
       break;
     case 'hit': { const v=SHIPS.get(e.ship); if(v) v.k=1;
@@ -7308,9 +7380,17 @@ function onEvent(e){
       if(e.sel){ FC.cutTick=st.tick; say('Wire cut: weapon on its own. '+(e.why==='turn'?'A hard turn cuts every wire.':e.why==='speed'?'Too fast: stay at Half or slower while guiding a torpedo.':'It ran past the end of its wire.'),1,5); }
       else if(FC.cutTick!==st.tick) say(e.why==='turn'?'Wire cut by the hard turn: that torpedo is on its own now.':e.why==='speed'?'Wire cut: too fast. Stay at Half or slower while guiding a torpedo.':'The torpedo has run past the end of its wire.',e.why==='range'?0:1,4);
       break;
-    case 'layer':
-      if(e.below) say(layerSaid?'Below the layer.':'Below the layer: the frigate\'s hull sonar hears you poorly here. A dipping sonar still reaches.',0,layerSaid?2.5:5); else say('Above the layer.',0,2.5);
-      layerSaid=true; break;
+    case 'layer': {
+      const head=e.below?'Below the layer':'Above the layer';
+      if(!FRIGATE_MISSIONS.includes(st.mission)) say(e.below&&!layerSaid?head+': sonar hears badly across the layer.':head+'.',0,e.below&&!layerSaid?5:2.5);
+      else{
+        // which side the last ping heard came from: its sonar is across the layer from the boat, or on the boat's side
+        let h=null; for(const q of st.heard) if(q.up!==undefined) h=q;
+        const other=!!h&&h.up===e.below;
+        if(layerSaid) say(head+'. '+(!h?'No recent ping.':'Frigate sonar last heard on '+(other?'the other side.':'your side.')),0,3.5);
+        else say(head+(!h?': no recent ping, so the frigate\'s sonar could be on either side.':other?': the frigate\'s sonar was last heard on the other side, so it hears you poorly.':': the frigate\'s sonar was last heard on your side, so it can hear you well.')+(e.below?' A dipping sonar still reaches.':''),0,6);
+      }
+      layerSaid=true; break; }
     case 'mast':
       if(e.up) say('Mast up: a fix on every ship in sight. It can be seen, so keep the look short.',1,4);
       else{ if(G.mastUp){ G.mastUp=false; input.mast=false; if(G.scope) setScope(false); else wideView(); say('Too deep: the mast is down.',1,3); } else say('Mast down.',0,2); }
@@ -7371,8 +7451,10 @@ function tickSim(dt){
   if(G.warp>1&&warpBlock()) setWarp(1,true);
   const n=SIM.pace(CLK,dt,G.warp); let i=0;
   while(i<n){ i++; if(simStep()){ CLK.acc=0; break; } }
-  return i;
+  pingShown(); return i;
 }
+// once the steps of a drawn frame are done: a sonar's line counts as said only if it is the one on screen. A more urgent line may have kept it off or taken its place; then it is tried again at the next ping.
+function pingShown(){ if(pingNew){ if(alertEl.textContent===pingNew.text){ PINGSIDE.set(pingNew.id,pingNew.muffled); pingSayT=G.st.t; } pingNew=null; } }
 function simStep(){
   if(TB.course!==null) autopilot();
   // the contact selected goes with every step. An order goes with one step and the next step carries none, so that the same order given twice is acted on twice.
@@ -7392,7 +7474,7 @@ function newGame(seed){
   FC.q.length=0; FC.gap=false; FC.selStart=0; FC.cutTick=-1; FC.resKey=''; setCard(false); setSettings(false);      // a new game starts with the default torpedo settings and nothing open
   DM.blowT=0; DM.sealI=-1; DM.leap=0; DM.smokeT=0; if(DM.open) setDmg(false);
   TB.course=null; TB.drag=null; TB.want=true;
-  SA=SB=snap(); CLK.acc=0; G.sel=0; G.confirmT=0; setWarp(1,true); eyeSet(0); G.overT=-1; G.jump=true; G.drift=0; subK=0; SHAKE=0; pingSayT=-99; buoySayT=-99; mastSayT=-99; layerSaid=false; shrimpOn=false; shrimpSayT=-99; airSayT=-99;
+  SA=SB=snap(); CLK.acc=0; G.sel=0; G.confirmT=0; setWarp(1,true); eyeSet(0); G.overT=-1; G.jump=true; G.drift=0; subK=0; SHAKE=0; PINGSIDE.clear(); pingNew=null; pingSayT=-99; buoySayT=-99; mastSayT=-99; layerSaid=false; shrimpOn=false; shrimpSayT=-99; airSayT=-99;
   G.map=G.scope=G.mastUp=false; mapC.hidden=mapbarEl.hidden=scopeEl.hidden=true; sub.visible=true; MAP.trail.length=0; MAP.lastT=-9; MAP.span=4000; MAP.panX=MAP.panZ=0; MAP.manual=false; MAP.wf.length=0; MAP.wfT=-9; MAP.datums.length=0; mQuiet=false; hold.wl=hold.wr=false; wideView();
   // clear the old picture
   [SHIPS,HELOS,DRONES,TORPS].forEach(m=>{ m.forEach(dropView); m.clear(); }); clearMissileFx(); clearAirFx();
@@ -7674,11 +7756,11 @@ else window.addEventListener('resize',resize);
 if(TEST){
   // for automated checks: the page draws, but only stepFrames moves the game on
   window.__G={createSim:SIM.createSim,input:input,cam:cam,
-    stepFrames(n){ n=Math.max(0,Math.floor(n)||0); for(let i=0;i<n;i++) simStep(); return G.st.t; },
+    stepFrames(n){ n=Math.max(0,Math.floor(n)||0); for(let i=0;i<n;i++){ simStep(); pingShown(); } return G.st.t; },
     run(dt){ return tickSim(dt); }, order:order, setCard:setCard, setSettings:setSettings, setPreset:setPreset, tapPlot:tapPlot, get fc(){ return {open:FC.open,set:FC.set,waiting:FC.q.length}; }, noCourse(){ TB.course=null; }, get said(){ return SAID; }, setWarp:setWarp, fireWarn:fireWarn, act:act, get eye(){ return EYE; }, eyeSet:eyeSet, get focus(){ return FOC; },
     start(seed,mission){ start(seed,isMission(mission)?mission:'firstblood'); return G.st.seed; },   // the staged checks play First Blood unless they name a mission
     setMap:setMap, setScope:setScope, setMast:setMast, setDmg:setDmg, get dmgOpen(){ return DM.open; }, get leap(){ return DM.leap; }, mapZoom:mapZoom, layout:layout, missions:MISSION_IDS, allMissions:ALL_IDS, control:control,   // control(dt) reads the held keys and buttons, as the real loop does
-    get free(){ return FREE; }, get scope(){ return scope; }, get map(){ return MAP; },
+    get free(){ return FREE; }, get scope(){ return scope; }, get map(){ return MAP; }, get rings(){ return PINGS.filter(r=>r.on).map(r=>r.D); },
     // the tabletop: its state, where the boat is drawn on the plot, and the time one whole frame takes (instruments, plot and 3D picture) with nothing holding it back
     get table(){ return {on:G.table,phone:TB.on,want:TB.want,course:TB.course,drag:TB.drag&&TB.drag.on,hits:TB.hits,thits:TB.thits,inset:TB.inset,wf:TB.wf,menu:TB.menu,obj:TB.obj,view:[VW,VH],boat:boatAt(),cuts:courseCuts}; },
     benchFrame(n){ const gl=renderer.getContext(), px=new Uint8Array(4), go=()=>{ draw(0.016,1); if(G.table||G.map){ drawMap(); mapG.getImageData(0,0,1,1); } renderer.render(scene,camera); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); };

@@ -4,6 +4,7 @@
 //   node game/tests/browser-check.mjs desktop   1280x800: title, play, win, lose, pause, help, camera, plain look, then the "missions" part (about 9 minutes)
 //   node game/tests/browser-check.mjs missions  1280x800: the three missions, map, periscope, noisemaker, torpedo wire, the scene after the end (about 3 minutes)
 //   node game/tests/browser-check.mjs phone     500x900: touch layout, control sizes, map and periscope, touch camera; then play, map, periscope, title and result card at 390x844 and 844x390, and the signature panel, Time and View there (about 4 minutes)
+//   node game/tests/browser-check.mjs towed     1280x800 and 390x844 (tabletop and full view): the frigate's towed sonar on screen: gauge marks, plot labels, clear and muffled lines and sound, crossing the layer, and the reworded texts (about 3 minutes)
 //   node game/tests/browser-check.mjs live      no test hook: real keyboard and touch input (about 1 minute)
 //   node game/tests/browser-check.mjs edge      no storage, damaged saved settings, blocked fonts or 3D library, bad seed (about 2 minutes)
 //   node game/tests/browser-check.mjs perf      rough frame rate with the real graphics card, the phone tabletop included (about 2 minutes)
@@ -2765,6 +2766,197 @@ async function stagek() {
   }
 }
 
+// The frigate's towed sonar, on the screen: the page is told the side only by the pings the boat hears. The frigate is held on a side by hand and made to ping.
+// __tow.world(mission): a fresh game with the layer at 45 m and nothing else pinging; ping(i, up, deep): the i-th frigate, its sonar above (up) or below, pings once at a
+// boat lying quiet 2.2 km off, above the layer or (deep) below it; cross(deep): the boat crosses the layer; wait(sec): time passes with no ping
+const TOW_PAGE = `window.__tow={
+  fr(){ return __G.sim.state.ships.filter(s=>s.kind==='frigate'); },
+  hush(){ const st=__G.sim.state; for(const s of st.ships){ s.pingT=1e9; if(s.tow){ s.tow.mv=0; s.tow.miss=0; } } for(const h of st.helos){ h.x=h.z=9e5; } },
+  world(m){ __G.start(7,m); const st=__G.sim.state; st.layer=45; this.hush(); __G.stepFrames(2); this.hush(); this.deep=false; __G.said.length=0; },
+  hold(){ const st=__G.sim.state, p=st.player, s=this.fr()[0], d=this.deep?70:20; if(s){ p.x=s.x+2200; p.z=s.z; const o=this.fr()[1]; if(o){ o.x=s.x+4400; o.z=s.z; o.speed=5; } } p.depth=d; p.speed=0; __G.input.depthCmd=d; __G.input.throttle=0; },
+  wait(sec){ for(let i=0;i<sec*30;i++){ this.hush(); this.hold(); __G.stepFrames(1); } },
+  ping(i,up,deep){ const f=this.fr(), list=[].concat(i); this.deep=!!deep; this.hush(); this.hold(); __G.stepFrames(1);
+    for(const k of list){ const s=f[k]; s.guard=true; s.tow.up=Array.isArray(up)?up[k]:up; s.speed=5; s.pingT=0; }
+    this.hold(); __G.stepFrames(1); this.hush(); return this.alert(); },
+  cross(deep){ this.deep=deep; this.wait(0.2); const a=this.alert(); return /^(Above|Below) the layer/.test(a)?a:''; },
+  alert(){ return document.getElementById('alert').textContent; },
+  lines(){ return __G.said.filter(m=>/^Active sonar from the/.test(m)).length; },
+  marks(){ const t=document.querySelector('#dslide .track').getBoundingClientRect(), l=document.getElementById('d-layer').getBoundingClientRect(), y=(l.top+l.bottom)/2;
+    return Array.from(document.querySelectorAll('#dslide .d-ping')).map(m=>{ const r=m.getBoundingClientRect(); return {cls:m.className.replace('d-ping ',''),ship:+m.dataset.ship,x:Math.round(r.left),r:Math.round(r.right),w:Math.round(r.width),h:Math.round(r.height),
+      above:r.bottom<=y+0.5,below:r.top>=y-0.5,near:Math.min(Math.abs(r.bottom-y),Math.abs(r.top-y))<=4,inside:r.left>=t.left&&r.right<=t.right&&r.top>=t.top&&r.bottom<=t.bottom,shown:getComputedStyle(m).display!=='none',o:+getComputedStyle(m).opacity}; }); },
+  // every word drawn on the plot goes into the rects the labels were placed in
+  labels(){ __G.setMap(true); __G.map.span=8000; return 1; },
+  placed(){ return __G.map.rects.map(r=>({t:r[4],r:r.slice(0,4)})); },
+  // how far each side's label is from its own frigate's latest ping on the plot, and from the other frigate's; and whether a line ties it to its own
+  beside(){ const st=__G.sim.state, F=__G.free, M=__G.map, k=F.r/M.span, last={}, p=st.player; for(const e of st.heard) if(e.up!==undefined) last[e.ship]=e;
+    const at=Object.values(last).map(e=>({up:e.up,x:F.cx+(e.x-p.x-M.panX)*k,y:F.cy+(e.z-p.z-M.panZ)*k})), off=(r,q)=>Math.round(Math.hypot(q.x-Math.max(r[0],Math.min(r[2],q.x)),q.y-Math.max(r[1],Math.min(r[3],q.y))));
+    return at.map(q=>{ const l=M.rects.find(r=>/ping/.test(r[4])&&r[4].indexOf(q.up?'above':'below')>=0); return l?{side:q.up?'above':'below',own:off(l,q),other:at.length>1?off(l,at.find(o=>o!==q)):null,tied:!!l[5]}:null; }); },
+  // one frigate's latest ping moved to a point of the plot, in pixels from its corner; whether the bearing history is drawn over that point
+  spot(x,y){ const st=__G.sim.state, F=__G.free, M=__G.map, k=F.r/M.span, p=st.player, e=st.heard.filter(q=>q.up!==undefined).pop(); e.x=p.x+M.panX+(x-F.cx)/k; e.z=p.z+M.panZ+(y-F.cy)/k; e.t=st.t; st.heard.splice(0,st.heard.length,e);
+    const b=M.wfBox; return (!__G.table.on||__G.table.wf)&&x>b[0]&&x<b[2]&&y>b[1]&&y<b[3]; },
+  // the two latest pings moved to these places, in metres east and south of the boat
+  put(a,b){ const st=__G.sim.state, p=st.player, last={}; for(const e of st.heard) if(e.up!==undefined) last[e.ship]=e; const l=Object.values(last); [a,b].forEach((q,i)=>{ l[i].x=p.x+q[0]; l[i].z=p.z+q[1]; }); st.heard.splice(0,st.heard.length,l[0],l[1]); return l.length; },
+  wide(){ return document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth; },
+  // what the ping sounds like: every pitch, loudness and end asked of the sound system while f runs
+  sound(f){ const P=AudioParam.prototype, set=P.setValueAtTime, ramp=P.exponentialRampToValueAtTime, S=OscillatorNode.prototype.start, stop=OscillatorNode.prototype.stop, o={pitch:[],peak:0,len:0,n:0}; let t0=0;
+    P.setValueAtTime=function(v){ if(v>100) o.pitch.push(Math.round(v)); return set.apply(this,arguments); };
+    P.exponentialRampToValueAtTime=function(v){ if(v<1&&v>o.peak) o.peak=+v.toFixed(4); return ramp.apply(this,arguments); };
+    OscillatorNode.prototype.start=function(t){ o.n++; t0=t; return S.apply(this,arguments); };
+    OscillatorNode.prototype.stop=function(t){ o.len=+(t-t0).toFixed(2); return stop.apply(this,arguments); };
+    try{ f(); }finally{ P.setValueAtTime=set; P.exponentialRampToValueAtTime=ramp; OscillatorNode.prototype.start=S; OscillatorNode.prototype.stop=stop; } return o; }
+};1`;
+const CLEAR = /^Active sonar from the frigate, bearing \d{3}\. Clear: it is on your side of the layer\.$/, MUFFLED = /^Active sonar from the frigate, bearing \d{3}\. Muffled: the layer is between you\.$/;
+// a close-up of part of the screen
+const closeUp = async (name, id, scale) => { await frames(3); const r = await ev('__h.rect("' + id + '")'); const p = await c.send('Page.captureScreenshot', { format: 'png', clip: { x: r.l, y: r.t, width: r.w, height: r.h, scale: scale || 4 } }); writeFileSync(SHOTS + '/' + name + '.png', Buffer.from(p.data, 'base64')); console.log('     shot ' + SHOTS + '/' + name + '.png'); };
+// waits for the alert line to empty (it counts down with the frames drawn, not with the simulation)
+const quietLine = async () => { for (let i = 0; i < 80; i++) { if (await ev('!__tow.alert()')) return true; await frames(10); await sleep(100); } return false; };
+async function towed() {
+  for (const [w, h, phone, table, tag] of [[1280, 800, false, false, '1280'], [390, 844, true, true, '390'], [390, 844, true, false, '390full']]) {
+    await size(w, h, phone); await open('?test=1&seed=7' + (phone ? '&table=' + (table ? 1 : 0) : '')); await ev(HELPERS); await ev(TOW_PAGE);
+    const HUD = table ? ['tbar', 'alert', 'dslide', 'tb-up', 'tb-down', 'acts'] : phone ? ['brief', 'gauges', 'status', 'ring', 'alert', 'pad', 'dslide', 'acts'] : ['brief', 'gauges', 'status', 'ring', 'alert', 'keys', 'dslide'];
+    // the gauge: no mark before a ping, then an arrow on the side of the layer the ping came from, fading over the 40 seconds the ping is kept
+    await ev('__tow.world("gate")'); await frames(3);
+    note((await ev('__tow.marks()')).length === 0, tag + ': the depth gauge has no sonar mark before any ping is heard');
+    const a1 = await ev('__tow.ping(0,true,false)'); await frames(3); const m1 = await ev('__tow.marks()');
+    await shot('tw01-clear-ping-above-' + tag); await closeUp('tw02-gauge-above-' + tag, 'dslide');
+    note(m1.length === 1 && m1[0].cls === 'up' && m1[0].above && m1[0].near && m1[0].inside && m1[0].shown && m1[0].w >= 8 && m1[0].h >= 6 && m1[0].o > 0.9, tag + ': a ping from above the layer puts one mark just above the dashed line', m1);
+    note(CLEAR.test(a1), tag + ': with the boat on the sonar\'s side the alert line says Clear', a1);
+    note(await ev('__h.overlaps(' + JSON.stringify(HUD) + ')').then(o => o.length === 0) && await ev('__tow.wide()'), tag + ': the clear line overlaps no panel and nothing scrolls sideways', await ev('__h.overlaps(' + JSON.stringify(HUD) + ')'));
+    await ev('__tow.wait(3)');
+    const a2 = await ev('__tow.ping(0,false,false)'); await frames(3); const m2 = await ev('__tow.marks()');
+    await shot('tw03-muffled-ping-below-' + tag); await closeUp('tw04-gauge-below-' + tag, 'dslide');
+    note(MUFFLED.test(a2), tag + ': the answer changing 3 seconds later is said at once: Muffled', a2);
+    note(m2.length === 1 && m2[0].cls === 'down' && m2[0].below && m2[0].near && m2[0].inside, tag + ': the same frigate\'s next ping moves its one mark to just below the line', m2);
+    note(await ev('__h.overlaps(' + JSON.stringify(HUD) + ')').then(o => o.length === 0) && await ev('__tow.wide()'), tag + ': the muffled line overlaps no panel and nothing scrolls sideways', await ev('__h.overlaps(' + JSON.stringify(HUD) + ')'));
+    // the same answer again inside 25 seconds says nothing; after 25 it is said again
+    await quietLine(); await ev('__tow.wait(5)'); const n0 = await ev('__tow.lines()'); const a3 = await ev('__tow.ping(0,false,false)');
+    await ev('__tow.wait(22)'); const a4 = await ev('__tow.ping(0,false,false)');
+    note(a3 === '' && MUFFLED.test(a4) && await ev('__tow.lines()') === n0 + 1, tag + ': an unchanged answer says nothing within 25 seconds and is said again after them', { a3, a4 });
+    await ev('__tow.wait(30)'); await frames(3); const faded = await ev('__tow.marks()'); await ev('__tow.wait(11)'); await frames(3);
+    note(faded.length === 1 && faded[0].o < 0.5 && faded[0].o > 0.1 && (await ev('__tow.marks()')).length === 0, tag + ': the mark fades and is gone once its ping is 40 seconds old', faded);
+    // the line a more urgent one kept off is not forgotten: it appears at the next ping
+    await ev('__tow.world("gate")'); await ev('__tow.ping(0,true,false)'); await quietLine(); await ev('__tow.wait(4)');
+    await ev('__G.effects.say("URGENT",2,1.5); 1'); const kept = await ev('__tow.ping(0,false,false)'); await quietLine(); await ev('__tow.wait(4)'); const later = await ev('__tow.ping(0,false,false)');
+    note(kept === 'URGENT' && MUFFLED.test(later), tag + ': a changed answer kept off by an urgent line appears at the next ping, inside 25 seconds', { kept, later });
+    // the same, when the urgent line comes in the very step of the ping and takes its place
+    await quietLine(); await ev('__tow.wait(4)');
+    await ev('(function(){ const sim=__G.sim, step=sim.step; sim.step=function(d,i){ step(d,i); if(sim.events.some(e=>e.type==="ping")){ sim.events.push({type:"drop",x:0,z:0,id:1}); sim.step=step; } }; })(); 1');
+    const over = await ev('__tow.ping(0,true,false)'); await quietLine(); await ev('__tow.wait(4)'); const again = await ev('__tow.ping(0,true,false)');
+    note(/dropped a torpedo/.test(over) && CLEAR.test(again), tag + ': a ping line replaced in the same step by an urgent one is said at the next ping', { over, again });
+    // a ping with no side reads as it always has, leaves no mark, and does not make the frigate's answer news
+    await ev('__tow.world("gate")'); await quietLine();
+    const plain = await ev('(function(){ const p=__G.sim.state.player, out=[]; for(const src of ["drone","dip","ship"]){ __G.start(7,"gate"); __G.sim.events.push({type:"ping",src:src,x:p.x+500,z:p.z,d:500,id:9}); __G.stepFrames(1); out.push(__tow.alert()); } return out; })()'); await frames(3);
+    note(/^Active sonar from the drone, bearing \d{3}\.$/.test(plain[0]) && /^Active sonar from the helicopter, bearing \d{3}\.$/.test(plain[1]) && /^Active sonar from the frigate, bearing \d{3}\.$/.test(plain[2]) && (await ev('__tow.marks()')).length === 0, tag + ': a ping without a side reads as before and puts no mark on the gauge', plain);
+    // a new game forgets the last answer: with a line just shown (a drone's), the same answer as last game still counts as news
+    await ev('__tow.world("gate")'); await ev('__tow.ping(0,false,false)'); await quietLine(); await ev('__tow.world("gate")');
+    await ev('(function(){ const p=__G.sim.state.player; __G.sim.events.push({type:"ping",src:"drone",x:p.x+500,z:p.z,d:500,id:9}); __G.stepFrames(1); })(); 1'); await quietLine(); await ev('__tow.wait(3)');
+    const fresh = await ev('__tow.ping(0,false,false)');
+    note(MUFFLED.test(fresh), tag + ': a new game forgets the answer: the same answer is said at once, 3 seconds after another sonar line', fresh);
+    // two frigates, each unchanged on opposite sides: each is said once, then no more often than every 25 seconds
+    await ev('__tow.world("strait")'); note(await ev('__tow.fr().length') === 2, tag + ': Strait Shadow has two frigates');
+    const run = await ev('(function(){ const at=[]; let n=__tow.lines(); for(let i=0;i<24;i++){ const k=i%2; __tow.wait(4); __tow.ping(k,[true,false],false); if(__tow.lines()>n){ n=__tow.lines(); at.push([+__G.sim.state.t.toFixed(0),k,__tow.alert().indexOf("Clear")>0?"clear":"muffled"]); } } return at; })()');
+    note(run.length >= 3 && run[0][1] === 0 && run[0][2] === 'clear' && run[1][1] === 1 && run[1][2] === 'muffled' && run.slice(2).every((q, i) => q[0] - run[i + 1][0] >= 25), tag + ': two frigates on opposite sides are each said once, then lines come no closer than 25 seconds', run);
+    // both pinging in the same step: one line, and the other frigate's answer is said at its next ping
+    await ev('__tow.world("strait")'); const n1 = await ev('__tow.lines()'); await ev('__tow.ping([0,1],[true,false],false)'); const one = await ev('__tow.lines()'); await ev('__tow.wait(4)'); const second = await ev('__tow.ping(1,[true,false],false)');
+    note(one === n1 + 1 && MUFFLED.test(second), tag + ': two frigates pinging in one step give one line, and the second is said at its next ping', { one: one - n1, second });
+    // the same with the two pings one step apart inside one drawn frame: the player sees only what is there when the frame is drawn
+    await ev('__tow.world("strait")'); const inFrame = await ev('(function(){ const f=__tow.fr(); __tow.hush(); __tow.hold(); __G.stepFrames(1); f.forEach((s,i)=>{ s.guard=true; s.tow.up=i===0; s.speed=5; s.pingT=i*0.05; }); __tow.hold(); const n=__G.run(0.12); __tow.hush(); return {n,a:__tow.alert(),heard:__G.sim.state.heard.length}; })()');
+    await ev('__tow.wait(4)'); const unseen = CLEAR.test(inFrame.a) ? 1 : 0, late = await ev('__tow.ping(' + unseen + ',[true,false],false)');
+    note(inFrame.n >= 3 && inFrame.heard === 2 && (unseen ? MUFFLED : CLEAR).test(late), tag + ': two frigates pinging in one drawn frame: the one whose line was not seen is said at its next ping', { inFrame, late });
+    // two marks, on opposite sides and then on the same side, both to be seen
+    await ev('__tow.ping(0,[true,false],false); __tow.wait(2); __tow.ping(1,[true,false],false)'); await frames(3); const opp = await ev('__tow.marks()');
+    await closeUp('tw05-gauge-two-frigates-opposite-' + tag, 'dslide');
+    note(opp.length === 2 && opp[0].cls === 'up' && opp[1].cls === 'down' && opp.every(q => q.inside && q.near && q.shown) && opp[0].r <= opp[1].x, tag + ': two frigates on opposite sides give two marks, one each side', opp);
+    // the plot: each frigate's latest ping is named with its side
+    await ev('__tow.labels()'); await frames(6); const map2 = await ev('__tow.placed()'); await shot('tw06-plot-two-frigates-' + tag);
+    const named = map2.filter(q => /pinged here|^ping /.test(q.t));
+    const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    note(named.length === 2 && named.filter(q => /above the layer$/.test(q.t)).length === 1 && named.filter(q => /below the layer$/.test(q.t)).length === 1 && !meet(named[0].r, named[1].r) && named.every(q => q.r[0] >= 0 && q.r[2] <= w) && map2.every(q => q === named[0] || !meet(q.r, named[0].r)) && map2.every(q => q === named[1] || !meet(q.r, named[1].r)),
+      tag + ': with two frigates heard the plot names each one\'s ping and its side, clear of the other labels', map2.map(q => q.t));
+    // each side is written by the frigate it belongs to: the wrong way round, it would send the boat to the wrong side of the layer
+    const mine = async () => { await frames(4); const q = await ev('__tow.beside()'); return { ok: q.length === 2 && q.every(l => l && (l.own < l.other || l.tied) && (l.own <= 12 || l.tied)), q }; };
+    const first = await mine(); note(first.ok, tag + ': each side on the plot stands by its own frigate\'s ping, or is tied to it by a line', first.q);
+    const bad = []; for (const [i, l] of [[[-2200, 0], [2200, 0]], [[2200, 0], [-2200, 0]], [[-2600, 300], [-700, 500]], [[900, -1500], [2600, -1200]], [[0, -2600], [0, -900]], [[-500, -1500], [500, -1500]], [[-900, 1500], [900, 900]]].entries()) { await ev('__tow.put(' + JSON.stringify(l[0]) + ',' + JSON.stringify(l[1]) + ')'); const r = await mine(); if (!r.ok) bad.push([i, r.q]); if (i === 5) await shot('tw06-plot-two-frigates-close-' + tag); }
+    note(bad.length === 0, tag + ': and so in seven other arrangements of the two', bad);
+    // zoomed in, a ping off the plot or under a panel leaves no side behind at the edge, where it would read as another contact's
+    const zoom = []; for (const [a, b, n] of [[[2900, 0], [-150, 100], 1], [[2900, 0], [-2900, 0], 0], [[0, -2900], [100, 150], 1]]) { await ev('__G.map.span=1000; __tow.put(' + JSON.stringify(a) + ',' + JSON.stringify(b) + ')'); await frames(4);
+      const t = (await ev('__tow.placed()')).map(q => q.t).filter(q => /pinged here|^ping /.test(q)), side = (await ev('__tow.beside()')).filter(q => q); zoom.push({ n, t, near: n === 0 || side.some(q => q.own <= 12 || q.tied) }); if (zoom.length === 1) await shot('tw06-plot-zoomed-in-' + tag); }
+    note(zoom.every(q => q.t.length === q.n && q.near), tag + ': zoomed in, only a ping that is on the plot has its side written there', zoom);
+    await ev('__G.map.span=8000; 1');
+    await ev('__G.setMap(false); __tow.wait(2); __tow.ping(0,[true,true],false); __tow.wait(2); __tow.ping(1,[true,true],false)'); await frames(3); const same = await ev('__tow.marks()');
+    await closeUp('tw07-gauge-two-frigates-same-' + tag, 'dslide');
+    note(same.length === 2 && same.every(q => q.cls === 'up' && q.inside && q.above && q.shown) && same[0].r <= same[1].x, tag + ': two frigates on the same side give two marks side by side', same);
+    // one frigate: one named ping, with its side; a ping from the helicopter is named as before
+    await ev('__tow.world("gate"); __tow.ping(0,false,false); __tow.labels()'); await frames(6); const map1 = (await ev('__tow.placed()')).map(q => q.t).filter(t => /pinged here|^ping /.test(t)); await shot('tw08-plot-one-frigate-' + tag);
+    note(map1.length === 1 && /^(frigate pinged here, below|ping below) the layer$/.test(map1[0]), tag + ': with one frigate the newest ping\'s label says below the layer', map1);
+    // wherever that ping lies on the plot, its label is right by it or tied to it; one the bearing history covers has none, not even just below the panel's edge
+    const spots = { hid: 0, shown: 0, tied: 0, bad: [] }, wf = await ev('__G.map.wfBox.slice()'), drawn = await ev('!__G.table.on||__G.table.wf'), at = [];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 7; j++) at.push([w * (i + 0.5) / 8, h * (j + 0.5) / 7]);
+    if (drawn) for (const f of [0.2, 0.5, 0.8]) at.push([wf[0] + (wf[2] - wf[0]) * f, wf[3] - 3], [wf[0] + (wf[2] - wf[0]) * f, wf[3] + 6]);
+    for (const [x, y] of at) { const hid = await ev(`__tow.spot(${x},${y})`); await frames(2); const l = (await ev('__tow.beside()'))[0];
+      if (hid) spots.hid++; else if (l) { spots.shown++; if (l.tied) spots.tied++; }
+      if (hid ? l : l && !(l.own <= 12 || l.tied)) spots.bad.push({ x: Math.round(x), y: Math.round(y), hid, l }); }
+    note(spots.bad.length === 0 && spots.shown >= 15 && (!drawn || spots.hid >= 3), tag + ': one frigate\'s label is right by its ping or tied to it all over the plot, and is left out where the bearing history covers the ping', spots);
+    await ev('(function(){ const st=__G.sim.state, p=st.player; st.heard.push({src:"dip",x:p.x-900,z:p.z+900,t:st.t}); __G.stepFrames(1); })(); 1'); await frames(6);
+    const mapd = (await ev('__tow.placed()')).map(q => q.t).filter(t => /pinged here|^ping /.test(t));
+    note(mapd.length === 1 && mapd[0] === 'dipping sonar pinged here', tag + ': a newer ping without a side is named as before, with no side', mapd);
+    await ev('__G.setMap(false); 1');
+    // crossing the layer: the three answers, first long and then short, going down and going up
+    // the words are read from the alert line itself, so each crossing waits for the line to be free
+    const free = async () => { await ev('__G.effects.say("",2,0.001); 1'); await frames(3); }, go = async deep => { await free(); return ev('__tow.cross(' + deep + ')'); };
+    const pair = async up => { await ev('__tow.world("gate")'); if (up !== null) await ev('__tow.ping(0,' + up + ',false); __tow.wait(8)'); const a = await go(true); await ev('__tow.wait(1)'); if (up !== null) await ev('__tow.ping(0,' + up + ',true)'); await ev('__tow.wait(8)'); return [a, await go(false)]; };
+    const cross = { above: await pair(true), below: await pair(false), none: await pair(null), other: {} };
+    await ev('__tow.world("gate"); __tow.ping(0,true,false); __tow.wait(41)'); cross.old = await go(true);
+    // a frigate put out of action just after a ping: that ping was heard and still counts, until it is 40 seconds old
+    await ev('__tow.world("gate"); __tow.ping(0,true,false); for(const s of __tow.fr()) s.out=true; __tow.wait(5)'); cross.gone = [await go(true)]; await ev('__tow.wait(36)'); cross.gone.push(await go(false));
+    for (const m of ['duel', 'convoy', 'shakedown']) { await ev('__tow.world("' + m + '")'); const a = await go(true); await ev('__tow.wait(1)'); const b = await go(false); await ev('__tow.wait(1)'); cross.other[m] = [a, b, await go(true)]; }
+    note(cross.above[0] === 'Below the layer: the frigate\'s sonar was last heard on the other side, so it hears you poorly. A dipping sonar still reaches.' && cross.above[1] === 'Above the layer. Frigate sonar last heard on your side.', tag + ': crossing with the sonar above: the other side going down, your side going up', cross.above);
+    note(cross.below[0] === 'Below the layer: the frigate\'s sonar was last heard on your side, so it can hear you well. A dipping sonar still reaches.' && cross.below[1] === 'Above the layer. Frigate sonar last heard on the other side.', tag + ': crossing with the sonar below: your side going down, the other side going up', cross.below);
+    note(cross.none[0] === 'Below the layer: no recent ping, so the frigate\'s sonar could be on either side. A dipping sonar still reaches.' && cross.none[1] === 'Above the layer. No recent ping.' && /no recent ping/.test(cross.old) && /last heard on the other side/.test(cross.gone[0]) && cross.gone[1] === 'Above the layer. No recent ping.', tag + ': with no ping or an old one it says there is no recent ping; a ping from a frigate since put out of action counts for its 40 seconds', [cross.none, cross.old, cross.gone]);
+    note(Object.values(cross.other).every(q => q[0] === 'Below the layer: sonar hears badly across the layer.' && q[1] === 'Above the layer.' && q[2] === 'Below the layer.'), tag + ': a mission with no enemy frigate says only that sonar hears badly across the layer', cross.other);
+    await ev('__tow.world("gate"); __tow.ping(0,true,false); __tow.wait(1)'); await quietLine(); await ev('__tow.cross(true)'); await frames(3); await shot('tw09-crossing-the-layer-' + tag);
+    note(await ev('__h.overlaps(' + JSON.stringify(HUD) + ')').then(o => o.length === 0) && await ev('__tow.wide()'), tag + ': the long crossing line overlaps no panel and nothing scrolls sideways', await ev('__h.overlaps(' + JSON.stringify(HUD) + ')'));
+    // under water the ring spreads from the sonar's depth, and from just under the surface for a ping without one
+    const rings = await ev('(function(){ __tow.world("gate"); __tow.ping(0,true,false); const a=__G.rings.slice(-1)[0]; __tow.world("gate"); __tow.ping(0,false,false); const b=__G.rings.slice(-1)[0]; __tow.world("gate"); __G.sim.events.push({type:"ping",src:"ship",x:0,z:0,d:500,id:9}); __G.stepFrames(1); return [a,b,__G.rings.slice(-1)[0]]; })()');
+    const far = await ev('(function(){ const o=[]; for(const up of [true,false]){ __tow.world("gate"); const st=__G.sim.state, s=__tow.fr()[0], n=st.heard.length; s.guard=true; s.tow.up=up; s.speed=5; s.pingT=0; st.player.x=s.x+3500; st.player.z=s.z; __G.stepFrames(1); o.push([__G.rings.slice(-1)[0],st.heard.length-n]); } return o; })()');
+    note(far.every(q => q[0] === 3 && q[1] === 0), tag + ': a ping too far off to be heard does not show the sonar\'s depth by its ring', far);
+    note(rings[0] === 37 && rings[1] === 53 && rings[2] === 3, tag + ': the ping ring starts at the sonar\'s depth (37 m above a 45 m layer, 53 m below), and as before without one', rings);
+    // the sound: muffled is lower, softer and longer; mute silences both
+    await ev('window.dispatchEvent(new Event("pointerdown")); 1'); await sleep(500);
+    note(await ev('__G.audio.on&&__G.audio.made'), tag + ': sound is on', await ev('__G.audio'));
+    const snd = async up => { await ev('__tow.world("gate")'); await sleep(400); return ev('__tow.sound(()=>__tow.ping(0,' + up + ',false))'); };
+    const loud = await snd(true), soft = await snd(false);
+    note(loud.n === 1 && soft.n === 1 && loud.pitch[0] === 760 && soft.pitch[0] === 560 && soft.peak < loud.peak * 0.7 && soft.peak > 0 && soft.len > loud.len + 0.8, tag + ': the muffled ping is lower, softer and longer than the clear one', { loud, soft });
+    await ev('document.getElementById("b-sound").click(); 1'); await sleep(300);
+    const off = [await snd(true), await snd(false)];
+    note(!(await ev('__G.audio.on')) && off.every(q => q.n === 0), tag + ': with sound off neither ping makes any', off);
+    await ev('document.getElementById("b-sound").click(); 1');
+    // the words: the two briefs on the title, the opening lines, Help
+    await ev('document.getElementById("result").hidden=true; 1'); await open('?test=1&seed=7' + (phone ? '&table=' + (table ? 1 : 0) : '')); await ev(HELPERS); await ev(TOW_PAGE);
+    for (const [m, re] of [['gate', /Listen to its pings: a muffled one means the layer is between you, a clear one that its sonar is on your side\./], ['hunted', /keep the layer between you and the frigate's sonar \(a muffled ping means you have it\)/]]) {
+      await ev('document.querySelector("#mpick button[data-m=' + m + ']").click(); 1'); await frames(3);
+      const t = await ev('(function(){ const c=document.querySelector("#title .card"); const d=document.getElementById("b-start"); return {text:c.textContent,wide:__tow.wide()&&c.scrollWidth<=c.clientWidth+1,card:__h.card("title","b-start")}; })()');
+      await shot('tw10-title-' + m + '-' + tag);
+      note(re.test(t.text) && !/below the layer/i.test(t.text) && t.wide && t.card.inside && t.card.button, tag + ': the ' + m + ' brief is the new one and fits', { wide: t.wide, card: t.card });
+    }
+    const opening = await ev('(function(){ return ["hunted","strait","gate"].map(m=>{ __G.said.length=0; __G.start(7,m); return __G.said[0]; }); })()');
+    note(opening[0] === 'They have you. Turn away, open the range and keep the layer between you and the frigate\'s sonar.' && /close in quietly\.$/i.test(opening[1]) && !/layer/.test(opening[1] + opening[2]), tag + ': the opening lines' + (table ? ' (tabletop versions)' : ''), opening);
+    await ev('__G.start(7,"hunted")'); await frames(3); await shot('tw11-opening-hunted-' + tag);
+    note(await ev('__h.overlaps(' + JSON.stringify(HUD) + ')').then(o => o.length === 0) && await ev('__tow.wide()'), tag + ': the Hunted opening line overlaps no panel and nothing scrolls sideways', await ev('__h.overlaps(' + JSON.stringify(HUD) + ')'));
+    await ev('(function(){ __G.start(7,"gate"); document.getElementById("b-help").click(); })(); 1'); await frames(3);
+    const help = await ev('(function(){ const li=Array.from(document.querySelectorAll("#help li")).find(q=>/^Use the layer\\./.test(q.textContent)), c=document.querySelector("#help .card"); if(!li) return null; li.scrollIntoView({block:"center"}); return {text:li.textContent,wide:__tow.wide()&&c.scrollWidth<=c.clientWidth+1}; })()'); await frames(3); await shot('tw12-help-' + tag);
+    note(!!help && help.wide && /sonar hears badly across it/.test(help.text) && /neither depth is always safe/.test(help.text) && /sprints/.test(help.text) && /either side/.test(help.text) && !/poorly/.test(help.text), tag + ': Help explains the towed sonar, and fits', help);
+    // the first-time hint
+    await open('?test=1&hints=1&seed=7' + (phone ? '&table=' + (table ? 1 : 0) : '')); await ev(HELPERS); await ev(TOW_PAGE);
+    for (const [m, re] of [['gate', /get the layer between you and the frigate's sonar \(a muffled ping means you have done it\): /], ['duel', /get the layer between you and them: /]]) {
+      await ev('__tow.world("' + m + '"); __G.game.hints={contact:1,classify:1}; __G.sim.state.enemy.level=1; 1'); await ev('__G.effects.say("",2,0.01); 1'); let hint = '';
+      for (let i = 0; i < 40 && !re.test(hint); i++) { await ev('__G.sim.state.enemy.level=1; 1'); await frames(10); hint = await ev('__tow.alert()'); }
+      await shot('tw13-hint-' + m + '-' + tag);
+      note(re.test(hint) && /^To be harder to hear/.test(hint) && !/go below/.test(hint) && await ev('__tow.wide()'), tag + ': the hint on being harder to hear, in ' + m, hint);
+    }
+  }
+}
+
 try {
   if (only === 'perf') await perf();
   if (want('stagec')) { await stagec(); await stagecMap(); }
@@ -2788,6 +2980,7 @@ try {
   if (want('stagel')) await stagel();
   if (want('stager')) await stager();
   if (want('stagem2')) await stagem2();
+  if (want('towed')) await towed();
   if (want('edge')) await edge();
 } catch (e) { failed++; console.log('FAIL script stopped: ' + (e && e.stack || e)); }
 const errs = c.errors.filter(e => !/favicon|GPU stall due to ReadPixels|willReadFrequently/.test(e));
