@@ -3053,7 +3053,7 @@ async function towModel() {
     await ev('(function(){ ' + S + '__tm.side(s,false); __tm.torp(s.x-57-' + (phone ? '109,s.z+5,55,s.h,1.45,0.1,36' : '108,s.z+7,55,s.h,0.9,0.12,16') + '); })(); 1'); await draw(6);
     await snap('tm07-torpedo-camera-passing-body-' + tag);
 
-    // a hard turn, sailed twice: a drawn frame every 2 steps of the way, then every 14 (about half a second of it)
+    // a hard turn, sailed twice: a drawn frame every 6 steps of the way, then every 18 (over half a second of it)
     await ev('(function(){ __G.eyeSet(0); })(); 1');
     const path = async k => { await ev('__tm.world("gate")'); await draw(3); await ev('__tm.boat(0,0,40); __G.stepFrames(1); 1'); return ev('__tm.path(__tm.fr()[0],' + k + ')'); };
     const fine = await path(6), coarse = await path(18);
@@ -3084,6 +3084,13 @@ async function towModel() {
     await ev('(function(){ ' + S + '__tm.torp(s.x-57-14,s.z,40,s.h,1.5707963,0.02,' + (phone ? 150 : 115) + '); })(); 1'); await draw(6);
     await snap('tm06-slack-cable-out-of-action-' + tag);
     await ev('(function(){ ' + S + '__tm.boat(s.x-150,s.z,30); __G.stepFrames(1); __tm.above(s.id,' + (phone ? '0.04,0.16,120' : '0.25,0.15,110') + '); })(); 1'); await draw(5); await snap('tm11-out-of-action-from-above-' + tag);
+
+    // the same over a bottom 60 m down, a quarter of a second at a time: it tips nose up as it sinks, then lies down level on the seabed, with no sudden jump
+    await ev('__tm.world("gate")'); await draw(3);
+    await ev('(function(){ ' + S + 'const st=__tm.st(); __tm.boat(0,0,30); __tm.sail(s,20000,3000,0); st.bed.shoals.push({x:20000-90,z:3000,r:900,h:__G.sim.seabed(20000-90,3000)-60}); __tm.side(s,true); s.out=true; s.hp=0; })(); 1'); await draw(3);
+    const rest = await ev('(async function(){ const out=[]; for(let t=0;t<=200;t++){ __G.effects.burn(' + id + ',t/4); await __tm.frames(1); const o=__tm.of(' + id + '); out.push([o.tip,o.h+o.bed]); } return out; })()');
+    const jump = Math.max(...rest.slice(1).map((q, i) => Math.abs(q[0] - rest[i][0]))), most = Math.max(...rest.map(q => q[0])), last = rest[rest.length - 1];
+    note(rest.length === 201 && most > 0.3 && jump < 0.1 && Math.abs(last[0]) < 0.02 && Math.abs(last[1] - 2.4) < 0.1 && Math.min(...rest.map(q => q[1] - 4.4 * Math.sin(q[0]))) > 1.49, tag + ': where the bottom is near, the sinking body tips up and then lies down level on it without a jump', { most: +most.toFixed(2), jump: +jump.toFixed(2), last: last.map(q => +q.toFixed(2)) });
 
     // pings: a heard one rings out from the body; one too far off to hear, at the ship, 3 m down
     const pinged = async (m, dx, what) => {
