@@ -4802,7 +4802,7 @@ function frigateDetail(){
   [-1,1].forEach(sd=>{ let last=null;
     for(let x=-56;x<=-40.3;x+=2.24){ const q=dk(x), a=[x,q[1]+0.05,sd*q[2]], b=[x,q[1]+0.32,sd*(q[2]+1.15)]; k.bar(a,b,0.07,RAIL); if(last){ k.bar(last,b,0.07,RAIL); } last=b; } });
   for(let z=-5.4;z<=5.41;z+=2.16) k.bar([-56.4,4.47,z],[-57.6,4.72,z],0.07,RAIL);
-  k.bar([-57.6,4.72,-5.4],[-57.6,4.72,5.4],0.07,RAIL); k.bar([-55.9,4.5,0],[-56.3,6.1,0],0.07,RAIL); k.box(0.12,1.3,3.4,-56.55,3.2,0,D2);
+  k.bar([-57.6,4.72,-5.4],[-57.6,4.72,5.4],0.07,RAIL); k.bar([-55.9,4.5,0],[-56.3,6.1,0],0.07,RAIL);
   // the blocks of the superstructure, each with sloping sides and cut-off corners
   const HAN=blk(-40,-29.5,7.1,-39.6,-29.5,6.5,4.4,11.4,0,0.9), AFT=blk(-29.5,-1,7.5,-29,-3,6.6,4.6,12.8,1.3,0), EXH=blk(-28.5,-20.5,5.8,-28,-21,5.1,12.8,16.8,0.9,0.9),
     MAST=blk(-19.5,-4.5,6.2,-14.2,-9.6,1.8,12.8,28,2.2,2.2), BRG=blk(5,23,7.4,6.5,21.5,6.4,5.2,12.4,2.7,0.5), PED=blk(10.5,18,3.4,11,17.5,3.1,12.4,14.8,0.8,0.8),
@@ -5260,6 +5260,72 @@ function makeAirDrone(){
     const d=new T.Mesh(ADRONE_DISC,dm); d.rotation.x=-HALF; d.position.set(f[0],0.3,f[1]); d.scale.setScalar(1.03); d.renderOrder=6; o.add(d); });
   return {o:o,lo:lo,hi:hi,blades:blades,disc:{material:dm},px:0,air:true};
 }
+/* ---------- the enemy frigate's towed sonar: a door in the flat stern, a cable and the body it tows (drawing only; every size is a game value) ---------- */
+// the door's two leaves, shut flush or swung out above and below the dark opening. Its exact place is not public, so it is illustrative.
+const doorGeo=open=>{
+  const G2=0x7b868e, DK=0x3a4145, P=[], box=(w,h,d,y,x,hex,rz)=>P.push(pc(new T.BoxGeometry(w,h,d),at(x,y,0,0,0,rz||0),hex));
+  box(0.08,1.52,3.64,3.2,-56.51,open?0x0b0e10:DK);
+  if(open){ box(0.14,0.1,3.64,3.94,-56.53,DK); box(0.14,0.1,3.64,2.46,-56.53,DK); [-1,1].forEach(sd=>P.push(pc(new T.BoxGeometry(0.14,1.52,0.12),at(-56.53,3.2,sd*1.76),DK))); }
+  // hinged at the top and bottom edges of the opening: hanging shut, or swung out a little past level
+  [1,-1].forEach(sd=>{ if(open) box(0.68,0.09,3.4,3.2+sd*(0.68+0.34*0.26),-56.55-0.34*0.966,G2,-sd*0.27); else box(0.1,0.65,3.4,3.2+sd*0.345,-56.57,G2); });
+  return mergeC(P);
+};
+const DOOR_SHUT=doorGeo(false), DOOR_OPEN=doorGeo(true);
+// the body: white, yellow along the top, a yellow fin at the tail; nose at +x. Drawn larger than life so that it reads at game distances.
+const TOWBODY_GEO=(()=>{
+  const WH=0xe6e9e4, YEL=0xe8b21e, P=[pc(new T.CylinderGeometry(0.9,0.9,4.2,16),at(0,0,0,0,0,HALF),WH), pc(new T.CylinderGeometry(0.28,0.9,2.2,16),at(-3.2,0,0,0,0,HALF),WH)];
+  const nose=new T.SphereGeometry(0.9,16,10); nose.scale(1.5,1,1); P.push(pc(nose,at(2.1,0,0),WH));
+  const y=new T.Color(YEL); P.forEach(g=>{ const q=g.attributes.position, c=g.attributes.color; for(let i=0;i<q.count;i+=3) if(q.getY(i)+q.getY(i+1)+q.getY(i+2)>1.35) for(let j=i;j<i+3;j++) c.setXYZ(j,y.r,y.g,y.b); });
+  P.push(pc(finGeo([[-4.3,0.2],[-4.5,2.3],[-3.5,2.3],[-2.2,0.7]],0.2),new T.Matrix4(),YEL), pc(new T.BoxGeometry(1.1,0.12,3.4),at(-3.5,0,0),WH));
+  return mergeC(P);
+})();
+const towBodyMat=seaLit(new T.MeshLambertMaterial({vertexColors:true,emissive:0x34383a,clippingPlanes:[huntClip]}),{VCEM:1});   // a little light of its own, so that it stays white deep down
+const towLineMat=new T.LineBasicMaterial({color:0x0f1719,clippingPlanes:[huntClip]});
+// TOW_L: metres from the door to the body, along the water. TOW_SWING: the furthest it trails off dead astern, so that the cable never runs into the hull.
+// TOW_N: points on the cable: the door, where it enters the water, and on to the body's nose
+const TOW_L=110, TOW_SWING=1.3, TOW_N=18, TOW_HANG=6, TOW_SINK=25, towV=new T.Vector3();
+// once a frame for a frigate that has a towed sonar. The body keeps its own place in the sea and is pulled along behind the door, so it follows the ship's path round a turn.
+function towDraw(v,s,under,lodK){
+  if(!v.cable){
+    v.cable=new T.Line(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(TOW_N*3),3)),towLineMat); v.cable.frustumCulled=false; scene.add(v.cable);
+    v.sonar=new T.Mesh(TOWBODY_GEO,towBodyMat); v.sonar.rotation.order='YZX'; scene.add(v.sonar); v.tw={on:false,x:0,z:0,depth:0,dx:0,dz:0};
+  }
+  const w=v.tw, h=v.o.rotation.y, ax=-Math.cos(h), az=Math.sin(h);      // (ax, az) points dead astern
+  v.o.updateMatrix(); towV.set(-56.7,2.9,0).applyMatrix4(v.o.matrix);
+  const dx=towV.x, dy=towV.y, dz=towV.z, wx=dx+RS.ox, wz=dz+RS.oz;      // the door, in the picture and in the sea
+  // out of action: over 45 s the body sinks and comes in under the stern
+  const out=ease(v.outT/45), len=lerp(TOW_L,TOW_HANG,out);
+  let bx=w.x-wx, bz=w.z-wz, a=0;
+  // the first time, and after a jump, it lies straight astern
+  if(w.on&&Math.hypot(wx-w.dx,wz-w.dz)<TOW_L/2&&Math.hypot(bx,bz)<2*TOW_L) a=clamp(Math.atan2(bx*az-bz*ax,bx*ax+bz*az),-TOW_SWING,TOW_SWING);
+  const ux=ax*Math.cos(a)+az*Math.sin(a), uz=az*Math.cos(a)-ax*Math.sin(a);
+  w.on=true; w.dx=wx; w.dz=wz; w.x=wx+ux*len; w.z=wz+uz*len;
+  // its depth is the sonar's own, held clear of the seabed in the drawing; hanging, it tips nose up, and it lies level where it rests on the bottom
+  let y=RS.depth-SIM.towDepth(s.tow,G.st.layer)-TOW_SINK*out, tip=1.2*out;
+  const floor=waterY-G.sim.seabed(w.x,w.z)+1.5;
+  if(y<floor+0.9+4.4*Math.sin(tip)){ tip=0; y=Math.max(y,floor+0.9); }
+  w.depth=RS.depth-y;
+  const b=v.sonar, x=w.x-RS.ox, z=w.z-RS.oz, cx=camera.position.x, cy=camera.position.y, cz=camera.position.z;
+  b.position.set(x,y,z); b.rotation.set(0,Math.atan2(uz,-ux),tip);
+  // from above the water the body and the wet cable are never drawn: which side the sonar is on is a thing to be seen from below
+  const far=2.8/scene.fog.density, near=under&&Math.hypot(x-cx,y-cy,z-cz)<far;
+  b.visible=G.running&&near;
+  v.cable.visible=G.running&&(under?near||Math.hypot(dx-cx,waterY-cy,dz-cz)<far:v.door.visible);
+  if(!v.cable.visible) return;
+  const p=v.cable.geometry.attributes.position, q=p.array;
+  // from the door down to the water always the same way, then in a gently sagging line to the nose; slack, it hangs in a loose loop astern
+  const ex=dx+ax*5, ez=dz+az*5, fx=x-ux*3.4*Math.cos(tip), fy=y+3.4*Math.sin(tip), fz=z-uz*3.4*Math.cos(tip);
+  q[0]=dx; q[1]=dy; q[2]=dz;
+  const drop=Math.max(0,waterY-fy), sag=Math.min(6,drop/4), loop=out*Math.max(14,0.4*Math.hypot(fx-ex,drop,fz-ez));
+  for(let i=1;i<TOW_N;i++){
+    const t=(i-1)/(TOW_N-2), bow=Math.sin(PI*t), j=i*3;
+    q[j]=lerp(ex,fx,t)+ax*loop*bow; q[j+2]=lerp(ez,fz,t)+az*loop*bow;
+    let py=lerp(waterY,fy,t)-sag*4*t*(1-t);
+    if(i>1&&i<TOW_N-1) py=Math.max(py,waterY-G.sim.seabed(q[j]+RS.ox,q[j+2]+RS.oz)+1.5);
+    q[j+1]=py;
+  }
+  p.needsUpdate=true; v.cable.geometry.setDrawRange(0,under?TOW_N:2);
+}
 const SHIPDET={};
 function shipDetail(kind){
   if(!SHIPDET[kind]){
@@ -5287,8 +5353,9 @@ function makeShip(kind){
     if(d.bars){ const b=new T.InstancedMesh(BAR_GEO,barMat,0); b.count=d.bars.count; b.instanceMatrix=d.bars.instanceMatrix; b.instanceColor=d.bars.instanceColor; hi.add(b); }
     if(d.crew){ crew=new T.Mesh(d.crew,shipMat); hi.add(crew); }
   }
+  let door=null; if(kind==='frigate'){ door=new T.Mesh(DOOR_SHUT,shipMat); o.add(door); }
   o.rotation.order='YXZ'; scene.add(o);
-  return Object.assign({kind:kind,o:o,lo:lo,hi:hi,crew:crew,det:d,k:0,outT:0,px:0,hp0:-1,tr:[],side:Math.random()<0.5?-1:1},SHIP_SHAPE[kind]);
+  return Object.assign({kind:kind,o:o,lo:lo,hi:hi,crew:crew,door:door,det:d,k:0,outT:0,px:0,hp0:-1,tr:[],side:Math.random()<0.5?-1:1},SHIP_SHAPE[kind]);
 }
 // the frigate's helicopter, nose at +x, the main rotor over x=0, wheels on y=0. Its size is a game value, drawn to fit the flight deck.
 function discTexture(){
@@ -5430,7 +5497,7 @@ function makeTorp(side){
   let chute=null; if(side){ chute=new T.Mesh(CHUTE_GEO,chuteMat); chute.visible=false; scene.add(chute); }
   return {o:o,chute:chute,seen:0};
 }
-function dropView(v){ scene.remove(v.o); if(v.cable) scene.remove(v.cable); if(v.sonar) scene.remove(v.sonar); if(v.chute) scene.remove(v.chute); if(v.disc) v.disc.material.dispose(); }
+function dropView(v){ scene.remove(v.o); if(v.cable) scene.remove(v.cable); if(v.sonar) scene.remove(v.sonar); if(v.chute) scene.remove(v.chute); if(v.disc) v.disc.material.dispose(); if(v.tw) v.cable.geometry.dispose(); }
 
 // strike: white water thrown up at the surface, and a burst of bubbles below
 const PLN=1600, plPos=new Float32Array(PLN*3), plVel=new Float32Array(PLN*3), plCol=new Float32Array(PLN*3), plLife=new Float32Array(PLN), plG=new Float32Array(PLN); let plI=0, plOn=0;
@@ -6140,6 +6207,9 @@ function syncEntities(dt,k){
     v.k*=Math.exp(-dt*0.7);
     v.o.position.set(x,waterY+0.12*Math.sin(RS.t*0.7)-2.2*sink,z);
     v.o.rotation.set(0.015*Math.sin(RS.t*0.5)+0.05*v.k*Math.sin(RS.t*11)+0.17*list,_p.h,0.006*Math.sin(RS.t*0.4)+0.02*v.k*Math.sin(RS.t*8)-0.016*Math.abs(list));
+    // the stern door stands open while the ship has a towed sonar out; drawn while it is more than a speck in this view, and only from above the water
+    if(v.door){ v.door.geometry=s.tow?DOOR_OPEN:DOOR_SHUT; v.door.visible=!under&&3.4*lodK/Math.max(1,Math.hypot(camD,camera.position.y-waterY))>1.5;
+      if(s.tow) towDraw(v,s,under,lodK); }
     if(G.running&&wk<WK_SHIPS&&camD<3200) wakeShip(wk++,v,_p.x,_p.z,c,sn,u,st.t,1-0.6*sink);
     if(near&&u>0.5){
       // bow wave and wake, left behind in the water
@@ -7311,7 +7381,9 @@ function onEvent(e){
     case 'ping':
       if(e.src==='own'){ pingRing(e.x,e.z,p.depth,260,2.8,0x9ff5d0,0); pingRing(e.x,e.z,p.depth,260,2.8,0x9ff5d0,0.35); sfxPing(); say('Active ping sent: a range on every echo. Everyone heard that.',1,4); }
       else{
-        const drone=e.src==='drone', ship=e.src==='ship'||drone; pingRing(e.x,e.z,e.sd!==undefined&&e.d<GV.sonar.heard?e.sd:ship?3:GV.helo.dip,drone?120:ship?220:140,2.6,0xffd38a,0);
+        // a heard ping of a towed sonar rings out from the body that is drawn for it; one too far off to be heard rings at the ship and tells nothing
+        const drone=e.src==='drone', ship=e.src==='ship'||drone, side=e.sd!==undefined&&e.d<GV.sonar.heard, view=side&&SHIPS.get(e.id), body=view&&view.tw;
+        pingRing(body?body.x:e.x,body?body.z:e.z,body?body.depth:side?e.sd:ship?3:GV.helo.dip,drone?120:ship?220:140,2.6,0xffd38a,0);
         // muffled, across the layer from a towed sonar: the same tone, lower and softer, with a longer tail
         if(e.d<2500) sfxTone(e.muffled?560:ship?760:1420,e.muffled?2.2:1.1,(e.muffled?0.09:0.16)*clamp(1-e.d/2500,0.06,1));
         if(e.d<2500&&e.muffled===undefined&&st.t-pingSayT>25){ pingSayT=st.t; say('Active sonar from the '+(drone?'drone':ship?'frigate':'helicopter')+', bearing '+brgText(e.x,e.z)+'.',1,3.5); }
@@ -7779,6 +7851,15 @@ if(TEST){
     // the drones as drawn: kind, whether the near model shows, its size on the screen and where it stands
     get drones(){ return Array.from(DRONES,q=>({id:q[0],kind:q[1].air?'adrone':q[1].kind,detail:!!(q[1].hi&&q[1].hi.visible),px:Math.round(q[1].px),y:+q[1].o.position.y.toFixed(1),shown:q[1].o.visible})); },
     get lod(){ return Array.from(SHIPS,q=>({id:q[0],kind:q[1].kind,detail:!!(q[1].hi&&q[1].hi.visible),px:Math.round(q[1].px),crew:!!(q[1].crew&&q[1].crew.visible),sub:!!q[1].sub,y:+q[1].o.position.y.toFixed(1)})); },
+    // each frigate's stern door, cable and towed body as drawn, in the sea's own places: h is metres above the water, depth is the sim's kind of depth.
+    // door and stern come from the door's own mesh, pts from the cable's drawn points
+    get tow(){ return Array.from(SHIPS).filter(q=>q[1].door).map(q=>{ const v=q[1], w=v.tw, at3=(x,y,z)=>[x+RS.ox,y-waterY,z+RS.oz]; v.o.updateMatrixWorld(true);
+      const m=new T.Vector3(-56.7,2.9,0).applyMatrix4(v.door.matrixWorld), pts=[];
+      if(w&&v.cable.visible){ const a=v.cable.geometry.attributes.position.array; for(let i=0;i<v.cable.geometry.drawRange.count&&i<a.length/3;i++){ const p=at3(a[i*3],a[i*3+1],a[i*3+2]); p.push(-G.sim.seabed(p[0],p[2])); pts.push(p); } }
+      return {id:q[0],open:v.door.geometry===DOOR_OPEN,door:v.door.visible&&v.o.visible,stern:at3(m.x,m.y,m.z),cable:!!w&&v.cable.visible,body:!!w&&v.sonar.visible,
+        x:w?w.x:0,z:w?w.z:0,depth:w?w.depth:0,h:w?v.sonar.position.y-waterY:0,heading:w?v.sonar.rotation.y:0,bed:w?G.sim.seabed(w.x,w.z):0,list:v.o.rotation.x,pts:pts}; }); },
+    get ringsAt(){ return PINGS.filter(r=>r.on).map(r=>[r.wx,r.wz,r.D]); },
+    get sceneKids(){ return scene.children.length; },
     // where things are on the screen, for the layout checks: the boat's box, and each sonobuoy
     get boatBox(){ const b=new T.Box3().setFromObject(sub), v=new T.Vector3(); let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
       for(let i=0;i<8;i++){ v.set(i&1?b.max.x:b.min.x,i&2?b.max.y:b.min.y,i&4?b.max.z:b.min.z).project(camera); const x=(v.x+1)/2*W, y=(1-v.y)/2*H; x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); }

@@ -46,7 +46,7 @@ Source: `src/type-218sg-cutaway.source.html`. It is read-only; copy code out of 
   - underwater fog and light rays, the seabed and rocks;
   - the `seaLit` materials;
   - the particle pool;
-  - the Formidable-class frigate (`buildHunt`, rebuilt from photos);
+  - the Formidable-class frigate (`buildHunt`, rebuilt from photos). An enemy frigate has a two-part stern door, open while its sonar is out, and trails a cable and a white, yellow-topped sonar body astern at the sonar's depth, to be seen only from under water. The door's exact place is illustrative.
   - the Seahawk helicopter with its rotor and dipping sonar;
   - the torpedo model.
 - **Effects and audio:** the strike effect (`blast`/`splash`/`plume`) and the WebAudio sound helpers.

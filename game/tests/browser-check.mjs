@@ -5,6 +5,7 @@
 //   node game/tests/browser-check.mjs missions  1280x800: the three missions, map, periscope, noisemaker, torpedo wire, the scene after the end (about 3 minutes)
 //   node game/tests/browser-check.mjs phone     500x900: touch layout, control sizes, map and periscope, touch camera; then play, map, periscope, title and result card at 390x844 and 844x390, and the signature panel, Time and View there (about 4 minutes)
 //   node game/tests/browser-check.mjs towed     1280x800 and 390x844 (tabletop and full view): the frigate's towed sonar on screen: gauge marks, plot labels, clear and muffled lines and sound, crossing the layer, and the reworded texts (about 3 minutes)
+//   node game/tests/browser-check.mjs towmodel  390x844 and 1280x800: the towed sonar as drawn: the stern door, the cable and the body at the sonar's depth, nothing wet seen from above, the turn, the shoal, out of action, the ping ring, no leftovers; screenshots tm*.png (about 3 minutes)
 //   node game/tests/browser-check.mjs live      no test hook: real keyboard and touch input (about 1 minute)
 //   node game/tests/browser-check.mjs edge      no storage, damaged saved settings, blocked fonts or 3D library, bad seed (about 2 minutes)
 //   node game/tests/browser-check.mjs perf      rough frame rate with the real graphics card, the phone tabletop included (about 2 minutes)
@@ -682,6 +683,14 @@ async function perf() {
     console.log('     ' + name + ' that picture, drawn as fast as it will go: ' + ms.x1 + ' ms a frame, ' + ms.x2 + ' ms at twice the pixel density');
     note(ms.x1 < 16 && ms.x2 < 33, name + ': drawn as fast as it will go, that picture takes under 16 ms (under 33 ms at twice the pixel density)', ms);
     await ev('__G.eyeSet(0); 1');
+    // two frigates with their towed sonars, seen from under water with both cables and bodies in the picture, the game running
+    await ev('__G.start(7,"strait"); (function(){ const G=__G, st=G.sim.state, p=st.player, f=st.ships.filter(q=>q.kind==="frigate"); st.layer=45; G.stepFrames(2); const x=p.x+3000, z=p.z; f.forEach((s,i)=>{ s.x=x; s.z=z+i*40; s.h=0; s.speed=6; s.tow.up=i===0; s.tow.mv=0; }); p.x=x-225; p.z=z+20; p.depth=40; p.speed=0; p.h=0; G.input.depthCmd=40; G.input.throttle=0; G.stepFrames(1); __h.look(x-167,z+20,0.22,70); })(); 1'); await frames(10);
+    // where the two bodies are on the screen, read before the ships sail on under the running game
+    const inView = await ev('__G.tow.map(q=>{ const v=new THREE.Vector3(q.x-__G.view.ox,q.h,q.z-__G.view.oz).project(__G.camera); return [+v.x.toFixed(2),+v.y.toFixed(2),q.open&&q.cable&&q.body&&Math.abs(v.x)<1&&Math.abs(v.y)<1&&v.z<1]; })');
+    const tw = await fpsLive(5), twN = await ev('({sonars:__G.tow.filter(q=>q.open&&q.cable&&q.body).length,over:__G.sim.state.over})'), twMs = await ev('__G.bench(150)');
+    console.log('     ' + name + ' two frigates and their sonars under water, game running: ' + JSON.stringify(tw) + ' ' + JSON.stringify(twN) + ' on the screen ' + JSON.stringify(inView) + ' ' + twMs + ' ms a frame (bare) ' + JSON.stringify(await ev('__G.drawn')));
+    note(tw.fps >= 30 && twN.sonars === 2 && inView.filter(q => q[2]).length === 2 && !twN.over && twMs < 16, name + ': two frigates with their cables and bodies in view draw at 30 frames a second or better', { tw, twN, twMs });
+    await shot('tm12-two-sonars-perf-' + name);
     // the Duel: the Archer on screen in full detail beside the boat under water, the game running
     await ev('__G.start(7,"duel"); (function(){ const st=__G.sim.state, p=st.player, a=st.ships.find(s=>s.kind==="submarine"); p.depth=40; __G.input.depthCmd=40; __G.input.throttle=1; a.depth=a.wantD=40; a.x=p.x+Math.cos(p.h+0.5)*95; a.z=p.z-Math.sin(p.h+0.5)*95; a.h=p.h; __G.stepFrames(3); __h.look(a.x,a.z,-0.05,150); })(); 1'); await frames(10);
     const arc = await fpsLive(4), arcN = await ev('({archer:__G.lod.filter(q=>q.sub&&q.detail).length,over:__G.sim.state.over})');
@@ -2957,6 +2966,152 @@ async function towed() {
   }
 }
 
+// The towed sonar as drawn (towmodel): the ships are placed by hand, one game step makes the page take up the new places, and drawn frames do the rest.
+// __tm.sail puts a frigate at a place and heading; above() is the outside camera on a ship, torp() the torpedo's camera at a place under water;
+// grab() draws one picture at a fixed moment of the sea's motion, so that two of them can be compared pixel for pixel
+const TM_PAGE = `window.__tm={
+  st(){ return __G.sim.state; }, fr(){ return this.st().ships.filter(s=>s.kind==='frigate'); },
+  hush(){ const st=this.st(), p=st.player; for(const s of st.ships){ s.pingT=1e9; if(s.tow) s.tow.miss=0; } for(const h of st.helos){ h.x=h.z=9e5; } p.speed=0; __G.input.throttle=0; },
+  world(m){ __G.start(7,m); const st=this.st(); st.layer=45; st.bed.shoals.length=0; this.hush(); },
+  // the boat well out of the way, deep or on top
+  boat(x,z,depth){ const p=this.st().player; p.x=x; p.z=z; p.depth=depth; p.speed=0; __G.input.depthCmd=depth; },
+  sail(s,x,z,h){ s.x=x; s.z=z; s.h=h; s.speed=0; this.hush(); __G.stepFrames(1); },
+  side(s,up,mv){ s.tow.up=up; s.tow.mv=mv||0; s.tow.miss=0; },
+  of(id){ return __G.tow.find(q=>q.id===id); },
+  frames(n){ return new Promise(r=>{ const f=()=>{ if(n--<=0) r(1); else requestAnimationFrame(f); }; requestAnimationFrame(f); }); },
+  // a frigate sailed along a path by hand, one drawn frame every k steps' worth of the way: where the body is at the end of each second
+  async path(s,k){ const v=12, R=200, out=[], at=t=>{ const T=10, w=v/R; if(t<=T) return [20000+v*t,3000,0]; const a=w*(t-T); return [20000+v*T+R*Math.sin(a),3000-R*(1-Math.cos(a)),a]; };
+    for(let i=0;i<=1080;i+=k){ const q=at(i/30); this.sail(s,q[0],q[1],q[2]); await this.frames(1); if(i%180===0){ const o=this.of(s.id); out.push([+o.x.toFixed(2),+o.z.toFixed(2),q[0],q[1],q[2],o.stern]); } } return out; },
+  above(id,az,el,r){ __G.eyeSet(2,id); const e=__G.eye; e.az=az; e.el=el; e.r=r; },
+  // the torpedo's camera, with the torpedo moved to a place under water
+  torp(x,z,depth,h,az,el,r){ const st=this.st(), p=st.player; let t=st.torps.find(q=>q.side===0);
+    for(let i=0;!t&&i<300;i++){ __G.input.fire=i%2===0; __G.stepFrames(1); t=st.torps.find(q=>q.side===0); } __G.input.fire=false;
+    t.x=x; t.z=z; t.depth=depth; t.h=h; __G.stepFrames(1); t.x=x; t.z=z; t.depth=depth; t.h=h; __G.stepFrames(1); __G.eyeSet(1,t.id); const e=__G.eye; e.az=az; e.el=el; e.r=r; return t.id; },
+  // where a place in the sea is on the screen
+  screen(p){ const v=new THREE.Vector3(p[0]-__G.view.ox,__G.waterY+p[1],p[2]-__G.view.oz).project(__G.camera); return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight,v.z<1]; },
+  // the panels put away for a picture, so nothing of the ship or the cable hides behind them
+  bare(on){ let c=document.getElementById('tmcss'); if(!c){ c=document.createElement('style'); c.id='tmcss'; document.head.appendChild(c); } c.textContent=on?'body *{visibility:hidden!important} #scene{visibility:visible!important}':''; return this.frames(2); },
+  grab(){ __G.view.t=200; __G.benchFrame(1); return document.getElementById('scene').toDataURL(); },
+  async differ(a,b,skip){ const load=u=>new Promise(r=>{ const i=new Image(); i.onload=()=>r(i); i.src=u; }), [i,j]=[await load(a),await load(b)], c=document.createElement('canvas'); c.width=i.width; c.height=i.height; const g=c.getContext('2d',{willReadFrequently:true});
+    g.drawImage(i,0,0); const p=g.getImageData(0,0,c.width,c.height).data; g.drawImage(j,0,0); const q=g.getImageData(0,0,c.width,c.height).data; let n=0; const box=[1e9,1e9,-1e9,-1e9]; for(let k=0;k<p.length;k+=4) if(Math.abs(p[k]-q[k])+Math.abs(p[k+1]-q[k+1])+Math.abs(p[k+2]-q[k+2])>6){ const x=(k/4)%c.width, y=Math.floor(k/4/c.width); if(skip&&x>skip[0]-24&&x<skip[2]+24&&y>skip[1]-24&&y<skip[3]+24) continue; n++; box[0]=Math.min(box[0],x); box[1]=Math.min(box[1],y); box[2]=Math.max(box[2],x); box[3]=Math.max(box[3],y); } return {n:n,box:n?box:null,w:n?box[2]-box[0]:0,h:n?box[3]-box[1]:0}; }
+};1`;
+async function towModel() {
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const length = pts => pts.reduce((n, p, i) => n + (i ? dist(p, pts[i - 1]) : 0), 0);
+  const body = o => [o.x, o.h, o.z];
+  for (const [w, h, phone, tag] of [[390, 844, true, '390'], [1280, 800, false, '1280']]) {
+    await size(w, h, phone);
+    const load = async () => { await open('?test=1&seed=7' + (phone ? '&table=0' : '')); await ev(HELPERS); await ev(TM_PAGE); };
+    await load();
+    const draw = n => ev('__tm.frames(' + (n || 2) + ')');
+    const of = id => ev('__tm.of(' + id + ')');
+    const snap = async name => { await ev('__tm.bare(true)'); await shot(name); await ev('__tm.bare(false)'); };
+    // a close-up of the picture round a place in the sea
+    const zoom = async (name, p, half) => { await ev('__tm.bare(true)'); const q = await ev('__tm.screen(' + JSON.stringify(p) + ')'), r = await c.send('Page.captureScreenshot', { format: 'png', clip: { x: Math.max(0, q[0] - half), y: Math.max(0, q[1] - half), width: half * 2, height: half * 2, scale: 4 } });
+      writeFileSync(SHOTS + '/' + name + '.png', Buffer.from(r.data, 'base64')); console.log('     shot ' + SHOTS + '/' + name + '.png'); await ev('__tm.bare(false)'); };
+
+    // the door: shut before the first step, open on an enemy frigate after it, shut on the Convoy's friendly frigate
+    await ev('__tm.world("gate")'); await draw(3);
+    const before = await ev('__G.tow'), kids0 = await ev('__G.sceneKids');
+    note(before.length === 1 && before[0].open === false && !before[0].cable && !before[0].body, tag + ': before the first step the frigate\'s stern door is shut, with no cable or body', before.map(q => ({ open: q.open, cable: q.cable })));
+    const id = before[0].id, S = 'const s=__tm.fr()[0]; ';
+    await ev('(function(){ ' + S + '__tm.boat(0,0,40); __tm.sail(s,20000,3000,0); __tm.side(s,true); __tm.above(s.id,' + (phone ? '0.04,0.14,110' : '0.3,0.12,100') + '); })(); 1'); await draw(4);
+    let o = await of(id); const kids1 = await ev('__G.sceneKids');
+    note(o.open && o.door && o.cable && !o.body && kids1 === kids0 + 2, tag + ': after it the door stands open, and the cable and the body are two more things in the scene', { open: o.open, door: o.door, cable: o.cable, body: o.body, kids0, kids1 });
+    await snap('tm01-stern-door-open-near-' + tag); await zoom('tm01b-stern-door-open-zoom-' + tag, o.stern, 45);
+    // from above the water: only the dry piece, the same on either side
+    const air = async what => {
+      await ev('(function(){ ' + S + '__tm.side(s,true); })(); 1'); await draw(3); const a = await ev('__tm.grab()'), up = await of(id), a2 = await ev('__tm.grab()');
+      await ev('(function(){ ' + S + '__tm.side(s,false); })(); 1'); const b = await ev('__tm.grab()'), down = await of(id);
+      // the same state twice shows what moves by itself (a turning aerial): that patch is left out of the comparison, and it must be small
+      const own = await ev('__tm.differ(' + JSON.stringify(a) + ',' + JSON.stringify(a2) + ')'), noise = own.n;
+      const n = (await ev('__tm.differ(' + JSON.stringify(a) + ',' + JSON.stringify(b) + ',' + JSON.stringify(own.box) + ')')).n;
+      const dry = q => !q.body && q.cable && q.pts.length === 2 && q.pts.every(p => p[1] > -0.05);
+      note(dry(up) && dry(down) && down.depth - up.depth > 15 && dist(up.pts[0], down.pts[0]) < 0.05 && dist(up.pts[1], down.pts[1]) < 0.05 && own.w < 120 && own.h < 120 && n === 0,
+        tag + ': from ' + what + ' neither the body nor the wet cable is drawn, and the picture is the same with the sonar above or below (' + n + ' pixels differ)', { moved: [dist(up.pts[0], down.pts[0]), dist(up.pts[1], down.pts[1])], depths: [up.depth, down.depth], body: [up.body, down.body], points: [up.pts.length, down.pts.length], lowest: Math.min(...up.pts.concat(down.pts).map(p => p[1])), noise, n });
+    };
+    await air('the outside camera above the water');
+    await ev('(function(){ ' + S + '__tm.boat(s.x-260,s.z+150,9); __G.eyeSet(0); __tm.sail(s,20000,3000,0); __G.setScope(true); __G.scope.rel=__h.wrap(__G.view.h-Math.atan2(-(s.z-__tm.st().player.z),s.x-57-__tm.st().player.x)); })(); 1'); await draw(6);
+    note(await ev('__G.game.scope'), tag + ': the periscope is up'); await air('the periscope'); await snap('tm09-periscope-stern-' + tag);
+    await ev('(function(){ __G.setScope(false); ' + S + '__tm.boat(s.x-140,s.z+60,0); __tm.sail(s,20000,3000,0); __h.look(s.x-57,s.z,0.14,60); })(); 1'); await draw(6); await ev('(function(){ ' + S + '__h.look(s.x-57,s.z,0.14,60); })(); 1'); await draw(3);
+    await air('a surfaced boat');
+
+    // under water: the cable runs from the door to the body, at the sonar's own depth, astern at about the tow length
+    await ev('(function(){ ' + S + '__tm.boat(0,0,40); __tm.sail(s,20000,3000,0); __tm.side(s,true); __tm.torp(s.x-57-110+6,s.z+22,39,s.h,1.9,0.05,14); })(); 1'); await draw(6);
+    const deep = [];
+    for (const [name, up, mv, shotName] of [['above the layer', true, 0, 'tm03-body-above-layer-'], ['below the layer', false, 0, 'tm04-body-below-layer-'], ['changing, 25 s left', true, 25], ['changing, 15 s left', true, 15, 'tm05-body-mid-change-'], ['changing, 5 s left', true, 5]]) {
+      await ev('(function(){ ' + S + '__tm.side(s,' + up + ',' + mv + '); const t=__tm.st(); const d=StraitSim.towDepth(s.tow,t.layer); __tm.torp(s.x-57-110+6,s.z+22,d+2,s.h,1.9,0.04,14); })(); 1'); await draw(4);
+      o = await of(id); const want = await ev('StraitSim.towDepth(__tm.fr()[0].tow,__tm.st().layer)'), ship = await ev('[__tm.fr()[0].x,__tm.fr()[0].z]');
+      deep.push({ name, want: +want.toFixed(2), got: +o.depth.toFixed(2), h: +o.h.toFixed(2), astern: +(ship[0] - o.x).toFixed(1), fromDoor: +Math.hypot(o.x - o.stern[0], o.z - o.stern[2]).toFixed(1), first: +dist(o.pts[0] || [0, 0, 0], o.stern).toFixed(2), last: +dist(o.pts[o.pts.length - 1] || [0, 0, 0], body(o)).toFixed(2), n: o.pts.length, drawn: o.body && o.cable });
+      if (shotName) await snap(shotName + tag);
+    }
+    note(deep.every(q => q.drawn && Math.abs(q.got - q.want) < 0.05 && Math.abs(q.h - (-1.8 - q.want)) < 0.05) && deep[0].got === 37 && deep[1].got === 53 && deep[2].got > 37.5 && deep[3].got > deep[2].got + 3 && deep[4].got > deep[3].got + 3 && deep[4].got < 52.5, tag + ': the body is drawn at the sonar\'s depth above the layer, below it and through a change', deep.map(q => [q.name, q.want, q.got]));
+    note(deep.every(q => Math.abs(q.fromDoor - 110) < 1 && q.astern > 160), tag + ': it trails astern of the ship, at the tow length from the door', deep.map(q => [q.fromDoor, q.astern]));
+    note(deep.every(q => q.n === 18 && q.first < 0.5 && q.last > 2.5 && q.last < 3.6), tag + ': the cable\'s first point is at the door and its last at the body\'s nose', deep.map(q => [q.n, q.first, q.last]));
+    await ev('(function(){ ' + S + '__tm.side(s,true); __tm.torp(s.x-57-' + (phone ? '62' : '55') + ',s.z,24,s.h,' + (phone ? '0.45,0.06,225' : '1.5707963,0.02,165') + '); })(); 1'); await draw(6);
+    await snap('tm08-ship-cable-body-under-water-' + tag);
+    await ev('(function(){ ' + S + '__tm.side(s,false); __tm.torp(s.x-57-' + (phone ? '109,s.z+5,55,s.h,1.45,0.1,36' : '108,s.z+7,55,s.h,0.9,0.12,16') + '); })(); 1'); await draw(6);
+    await snap('tm07-torpedo-camera-passing-body-' + tag);
+
+    // a hard turn, sailed twice: a drawn frame every 2 steps of the way, then every 14 (about half a second of it)
+    await ev('(function(){ __G.eyeSet(0); })(); 1');
+    const path = async k => { await ev('__tm.world("gate")'); await draw(3); await ev('__tm.boat(0,0,40); __G.stepFrames(1); 1'); return ev('__tm.path(__tm.fr()[0],' + k + ')'); };
+    const fine = await path(6), coarse = await path(18);
+    const apart = fine.map((p, i) => +Math.hypot(p[0] - coarse[i][0], p[1] - coarse[i][1]).toFixed(2));
+    const end = fine[fine.length - 1], rigid = [end[5][0] - 110 * Math.cos(end[4]), end[5][2] + 110 * Math.sin(end[4])], lag = +Math.hypot(end[0] - rigid[0], end[1] - rigid[1]).toFixed(1);
+    note(fine.length === 7 && end[4] > 1.4 && lag > 25 && Math.abs(Math.hypot(end[0] - end[5][0], end[1] - end[5][2]) - 110) < 1, tag + ': through a hard turn the body lags behind the ship, still at the tow length (' + lag + ' m from straight astern)', { turned: +end[4].toFixed(2), lag });
+    note(Math.max(...apart) < 1.5, tag + ': its path is the same in small frames and large', apart);
+
+    // over a shoal: body and cable clear of the bottom
+    await ev('__tm.world("gate")'); await draw(3);
+    await ev('(function(){ ' + S + 'const st=__tm.st(); st.bed.shoals.push({x:20000-167,z:3000,r:90,h:140}); __tm.boat(0,0,30); __tm.sail(s,20000,3000,0); __tm.side(s,false); __tm.torp(s.x-57-' + (phone ? '110' : '105') + ',s.z+14,24,s.h,1.6,0.06,' + (phone ? 48 : 26) + '); __tm.side(s,false); })(); 1'); await draw(5);
+    o = await of(id);
+    const clear = o.pts.slice(2, -1).map(p => p[1] - p[3]), bodyClear = o.h + o.bed, sonar = await ev('StraitSim.towDepth(__tm.fr()[0].tow,__tm.st().layer)');
+    note(o.body && o.cable && sonar - o.depth > 8 && bodyClear >= 2.39 && Math.min(...clear) >= 1.49, tag + ': over a shoal the body is drawn ' + bodyClear.toFixed(1) + ' m and the cable at least ' + Math.min(...clear).toFixed(1) + ' m above the seabed', { bed: +o.bed.toFixed(1), sonar, drawn: +o.depth.toFixed(1) });
+    await snap('tm10-body-over-shoal-' + tag);
+
+    // out of action half way through a change: the change stops, the body sinks and comes in under the stern, the cable hangs slack, the door stays open
+    await ev('__tm.world("gate")'); await draw(3);
+    await ev('(function(){ ' + S + '__tm.boat(0,0,40); __tm.sail(s,20000,3000,0); __tm.side(s,true,15); __tm.torp(s.x-57-30,s.z,45,s.h,1.5707963,0.02,75); s.out=true; s.hp=0; })(); 1'); await draw(3);
+    const o0 = await of(id), mv0 = await ev('__tm.fr()[0].tow.mv');
+    await ev('__G.effects.burn(' + id + ',22); 1'); await draw(3); const o1 = await of(id);
+    await ev('(function(){ ' + S + '__G.effects.burn(s.id,60); for(let i=0;i<60;i++) __G.stepFrames(1); })(); 1'); await draw(5);
+    const o2 = await of(id), mv2 = await ev('__tm.fr()[0].tow.mv');
+    const run = q => +Math.hypot(q.x - q.stern[0], q.z - q.stern[2]).toFixed(1), slack = +(length(o2.pts) / dist(o2.pts[0], o2.pts[o2.pts.length - 1])).toFixed(3), taut = +(length(o0.pts) / dist(o0.pts[0], o0.pts[o0.pts.length - 1])).toFixed(3);
+    note(mv0 === mv2 && mv0 > 14 && run(o0) > 100 && run(o1) < 90 && run(o1) > 20 && run(o2) < 8 && o1.depth > o0.depth + 8 && o2.depth > o0.depth + 20, tag + ': out of action the change stops, and the body sinks and swings in under the stern', { mv: [mv0, mv2], run: [run(o0), run(o1), run(o2)], depth: [o0.depth, o1.depth, o2.depth] });
+    note(slack > 1.12 && taut < 1.04, tag + ': its cable hangs slack, ' + slack + ' times the straight line (' + taut + ' while towed)', { slack, taut });
+    note(o2.open && Math.abs(o2.list) > 0.12 && o2.stern[1] < o0.stern[1] - 1 && dist(o2.pts[0], o2.stern) < 0.5, tag + ': the door stays open and the cable on it as the ship lists and sinks', { list: o2.list, door: [o0.stern[1], o2.stern[1]], off: dist(o2.pts[0], o2.stern) });
+    await ev('(function(){ ' + S + '__tm.torp(s.x-57-14,s.z,40,s.h,1.5707963,0.02,' + (phone ? 150 : 115) + '); })(); 1'); await draw(6);
+    await snap('tm06-slack-cable-out-of-action-' + tag);
+    await ev('(function(){ ' + S + '__tm.boat(s.x-150,s.z,30); __G.stepFrames(1); __tm.above(s.id,' + (phone ? '0.04,0.16,120' : '0.25,0.15,110') + '); })(); 1'); await draw(5); await snap('tm11-out-of-action-from-above-' + tag);
+
+    // pings: a heard one rings out from the body; one too far off to hear, at the ship, 3 m down
+    const pinged = async (m, dx, what) => {
+      await ev('__tm.world("' + m + '")'); await draw(3);
+      return ev('(async function(){ ' + S + 'const st=__tm.st(); __tm.boat(20000-' + dx + ',3000,30); __tm.sail(s,20000,3000,0); if(s.tow) __tm.side(s,true); await __tm.frames(3); const had=__G.ringsAt.map(String); ' + what + 'await __tm.frames(0); const o=__tm.of(s.id), rings=__G.ringsAt.filter(r=>had.indexOf(String(r))<0); return {o:o,rings:rings,ship:[s.x,s.z],d:Math.round(Math.hypot(s.x-st.player.x,s.z-st.player.z))}; })()');
+    };
+    const ping = 's.guard=true; s.pingT=0; __G.stepFrames(1); ';
+    const heard = await pinged('gate', 2200, ping), far = await pinged('gate', 14000, ping);
+    const near = (r, x, z, D) => r && Math.hypot(r[0] - x, r[1] - z) < 2 && Math.abs(r[2] - D) < 0.2;
+    note(heard.rings.length === 1 && near(heard.rings[0], heard.o.x, heard.o.z, heard.o.depth) && Math.hypot(heard.rings[0][0] - heard.ship[0], heard.rings[0][1] - heard.ship[1]) > 150, tag + ': a heard ping rings out from the drawn body', { rings: heard.rings, body: [heard.o.x, heard.o.z, heard.o.depth], d: heard.d });
+    note(far.rings.length === 1 && near(far.rings[0], far.ship[0], far.ship[1], 3), tag + ': one too far off to be heard rings at the ship, 3 m down, as before', { rings: far.rings, ship: far.ship, d: far.d });
+    const friend = await pinged('convoy', 2200, 'st.friend.threatened=true; s.guard=true; for(let i=0;i<90&&__G.ringsAt.length===had.length;i++){ s.pingT=0; __G.stepFrames(1); } ');
+    note(friend.o.open === false && !friend.o.cable && !friend.o.body && friend.rings.length === 1 && near(friend.rings[0], friend.ship[0], friend.ship[1], 3), tag + ': the Convoy\'s friendly frigate has its door shut and no cable, and its ping, with no side, rings as before', { open: friend.o.open, rings: friend.rings, ship: friend.ship });
+    await ev('(function(){ ' + S + '__tm.boat(0,0,30); __tm.sail(s,20000,3000,0); __tm.above(s.id,' + (phone ? '0.04,0.14,110' : '0.3,0.12,100') + '); })(); 1'); await draw(5);
+    const shut = await of(friend.o.id);
+    await snap('tm02-stern-door-shut-near-' + tag); await zoom('tm02b-stern-door-shut-zoom-' + tag, shut.stern, 45);
+
+    // nothing left behind: a new game, and a frigate taken out of a Free Patrol
+    await ev('__tm.world("gate")'); await draw(3); await ev('__G.stepFrames(3); 1'); await draw(3); const towed1 = await ev('__G.sceneKids'); await ev('__tm.world("gate")'); await draw(3); const again = await ev('__G.sceneKids');
+    note(towed1 === kids0 + 2 && again === kids0, tag + ': a new game leaves no cable or body behind', { kids0, towed1, again });
+    await ev('__tm.world("patrol")'); await draw(3); await ev('__G.stepFrames(2); 1'); await draw(3);
+    const p0 = await ev('({kids:__G.sceneKids,towed:__G.tow.filter(q=>q.open).length,frigates:__tm.fr().length})');
+    await ev('(function(){ const a=__tm.st().ships; a.splice(a.findIndex(s=>s.kind==="frigate"),1); })(); 1'); await draw(3);
+    const p1 = await ev('({kids:__G.sceneKids,towed:__G.tow.length,frigates:__tm.fr().length})');
+    note(p0.towed >= 1 && p0.towed === p0.frigates && p1.frigates === p0.frigates - 1 && p1.kids === p0.kids - 3, tag + ': a frigate removed from a Free Patrol takes its hull, cable and body with it', { p0, p1 });
+  }
+}
+
 try {
   if (only === 'perf') await perf();
   if (want('stagec')) { await stagec(); await stagecMap(); }
@@ -2981,6 +3136,7 @@ try {
   if (want('stager')) await stager();
   if (want('stagem2')) await stagem2();
   if (want('towed')) await towed();
+  if (want('towmodel')) await towModel();
   if (want('edge')) await edge();
 } catch (e) { failed++; console.log('FAIL script stopped: ' + (e && e.stack || e)); }
 const errs = c.errors.filter(e => !/favicon|GPU stall due to ReadPixels|willReadFrequently/.test(e));
